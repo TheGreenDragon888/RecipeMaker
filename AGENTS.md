@@ -41,6 +41,7 @@ If this file contradicts the code, trust the code, fix this file, and mention th
 - **Command to run all tests:** `npm test`
 - **Command to run a single test file:** `npx jest <path>`, e.g. `npx jest tests/unit/services/filterRecipes.test.ts`
 - **Command to type-check:** `npx tsc --noEmit`. `tsconfig.json` extends `expo/tsconfig.base` with `strict: true`, so keep new code strict-mode clean.
+- **Command to run the recipe-image feasibility sample:** `node tools/recipe-images/sample.ts` (run it on a PC with internet access; see "Recipe image tooling" in §5.2). It only reads `recipes.db` and writes its report to the git-ignored `tools/recipe-images/out/`. It is part of the plan to add recipe photos (not built into the app yet); `cheerio` and `sharp` are dev dependencies used only by that tooling.
 - **Command to run the linter/formatter:** tbd. None is set up yet: there is no `lint` script and no ESLint or Prettier config.
 
 ---
@@ -406,8 +407,12 @@ src/
                              #   SqliteRecipeRepository, SqlitePantryRepository and SqliteBookmarkRepository
                              #   (the last two share a UserDatabaseQueue, which opens user.db when first used)
                              #   into the services
+tools/recipe-images/         # TOOLING, never shipped in the app (nothing in app/ or src/ imports it): scripts that gather
+                             #   recipe photos. pickImage (a page's main image), robots (robots.txt rules), sampleByHost
+                             #   (the trial sample), sampleReport (judging it), hostPacer (one request per second per
+                             #   site), and sample.ts, the runner that wires them together (see §5.2)
 tests/
-├── unit/                    # Services and domain rules, using fakes (no database)
+├── unit/                    # Services and domain rules, using fakes (no database); unit/tools/ tests tools/recipe-images/
 ├── integration/             # SqliteRecipeRepository, the data version check, and acceptance checks (known
 │                            #   recipe counts and search results) run through the real services against recipes.db;
 │                            #   pantryUnits checks the ingredients table and that every counted recipe line converts;
@@ -475,8 +480,13 @@ tests/
 - **The seasoning tray** shows the `presence` ingredients except staples, grouped by `groupSeasonings` in `src/domain/seasonings.ts`. A new seasoning falls under "Spices & herbs" unless it's added to the Everyday or Baking & extras lists there.
 - **The entry point is `expo-router/entry`.** `package.json`'s `"main"` points to it. It builds the app from the `app/` folder and then calls `registerRootComponent` from `expo` rather than a plain `AppRegistry.registerComponent` call; this is what makes the same entry work in both Expo Go and native builds. There is no `index.ts` or `App.tsx`: the app shell is `app/_layout.tsx`, and `app/(tabs)/_layout.tsx` adds the tab bar.
 - **Device-only files** (`src/data/openRecipeDatabase.ts`, `src/data/openUserDatabase.ts`, `src/main.ts`, `app/_layout.tsx`) cannot run under Jest. Keep them to wiring only, and put any logic they need in a separate, tested piece (as with `assertRecipeDataVersion`, `migrateUserDatabase`, `RecipeServicesProvider` for the layout's loading and error states, and `AppFontsGate` for font loading).
+- **Recipe image tooling (`tools/recipe-images/`).** Scripts for the plan to give recipes photos (the student approved: source from each recipe's own site, resized WebP copies of about 25 KB per recipe, loaded on demand and cached, with a new `recipe_images` table at data version 5; later phases are not built yet). They run on a PC, never on the device, and the app never imports them. Rules:
+  - **Run them with plain `node file.ts`** (Node's built-in TypeScript support, no extra tool). That only strips type annotations, so no `enum`, `namespace` or constructor parameter properties (`constructor(private x: number)`), and imports between these files end in `.ts` (`tsconfig.json` sets `allowImportingTsExtensions` for this). Jest and `tsc` accept the forbidden forms, so only running the script shows the mistake.
+  - **Logic is tested, the network wiring is run.** Decisions (which image, what robots.txt allows, the sample, the verdict, pacing) are pure functions in their own files with tests in `tests/unit/tools/`. `sample.ts` only wires them to the network and database, like the device-only files; it was checked against a local stand-in site, since the build sandbox cannot reach the recipe sites.
+  - **Be polite, and never get around a block.** Obey robots.txt, send at most one request per second to each site (`HostPacer`), identify with the generic `RecipeMakerStudentProject` agent (no personal details), and stop fetching a site that answers 403 or 429. Do not add proxies, header tricks or other ways around a refusal.
+  - **Outputs stay out of git.** Downloaded images and reports go in `tools/recipe-images/out/` (git-ignored). The database is opened read-only.
 - **Each source file names its layer.** Files in `src/` (and some in `app/`) start with a comment that says which layer they belong to and what they do, e.g. `// BUSINESS LAYER: ingredient autocomplete.` or `// PRESENTATION LAYER (route "/"): …`. Start new files the same way.
-- **Write TypeScript, not JavaScript.** Every source, test and config file is `.ts` or `.tsx`, including `metro.config.ts`; do not add `.js` files. `tests/config/metroConfig.test.ts` checks that Expo CLI can still read the Metro config.
+- **Write TypeScript, not JavaScript.** Every source, test, config and tooling file is `.ts` or `.tsx`, including `metro.config.ts`; do not add `.js` files. `tests/config/metroConfig.test.ts` checks that Expo CLI can still read the Metro config.
 - **`.tsx` files `import React from 'react'`**, as every one does now. `tsconfig.json` sets `"jsx": "react"` (the classic JSX transform), which expects `React` in scope wherever JSX is used.
 
 ---
