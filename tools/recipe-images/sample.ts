@@ -16,6 +16,7 @@ import { DatabaseSync } from 'node:sqlite';
 import sharp, { type Metadata } from 'sharp';
 import { HostPacer } from './hostPacer.ts';
 import { pickImage } from './pickImage.ts';
+import { isRefusalStatus } from './refusal.ts';
 import { isAllowedByRobots } from './robots.ts';
 import { hostOf, sampleByHost, type SourceRow } from './sampleByHost.ts';
 import { formatReport, markRepeatedImages, summarizeSample, type SampleResult } from './sampleReport.ts';
@@ -92,7 +93,7 @@ async function main() {
       await pacer.wait(host);
       const origin = new URL(hostRows[0].sourceUrl).origin;
       const response = await get(`${origin}/robots.txt`, 'text/plain');
-      if (response.status === 401 || response.status === 403 || response.status === 429) blocked = `robots.txt answered ${response.status}`;
+      if (isRefusalStatus(response.status)) blocked = `robots.txt answered ${response.status}`;
       else if (response.status >= 500) blocked = `robots.txt answered ${response.status}`;
       else if (response.ok) robots = (await readBody(response, 1_000_000))?.toString('utf8') ?? '';
     } catch (error) {
@@ -134,7 +135,7 @@ async function main() {
 async function fetchOne(result: DetailedResult, pageUrl: string, host: string, pacer: HostPacer, outDir: string) {
   await pacer.wait(host);
   const page = await get(pageUrl, 'text/html');
-  if (page.status === 403 || page.status === 429) {
+  if (isRefusalStatus(page.status)) {
     result.outcome = { status: 'blocked-http', detail: `page answered ${page.status}` };
     return;
   }
