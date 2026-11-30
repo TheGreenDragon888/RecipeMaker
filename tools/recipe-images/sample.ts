@@ -85,6 +85,7 @@ async function main() {
 
   async function runHost(host: string, hostRows: SourceRow[]) {
     let blocked: string | null = null; // set once the site refuses us; the rest of its recipes are not fetched
+    let unreachable: string | null = null; // the site could not be reached at all (our network, not a refusal)
     let robots = '';
 
     try {
@@ -95,7 +96,7 @@ async function main() {
       else if (response.status >= 500) blocked = `robots.txt answered ${response.status}`;
       else if (response.ok) robots = (await readBody(response, 1_000_000))?.toString('utf8') ?? '';
     } catch (error) {
-      blocked = `robots.txt could not be read (${(error as Error).message})`;
+      unreachable = `robots.txt could not be read (${(error as Error).message})`;
     }
 
     for (const row of hostRows) {
@@ -103,7 +104,9 @@ async function main() {
       results.push(result);
       try {
         const { pathname, search } = new URL(row.sourceUrl);
-        if (blocked) {
+        if (unreachable) {
+          result.outcome = { status: 'page-error', detail: unreachable };
+        } else if (blocked) {
           result.outcome = { status: 'blocked-http', detail: blocked };
         } else if (!isAllowedByRobots(robots, USER_AGENT, pathname + search)) {
           result.outcome = { status: 'blocked-robots' };
