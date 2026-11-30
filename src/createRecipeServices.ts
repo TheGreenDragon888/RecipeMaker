@@ -41,7 +41,8 @@ export function createRecipeServices(repo: RecipeRepository, pantryRepo: PantryR
     getPantryCatalog: () => getPantryCatalog(repo),
     loadSavedPantry: () => loadSavedPantry(pantryRepo, repo),
     savePantry: (pantry: PantryItem[], seasoningsOn: string[]) => savePantry(pantryRepo, pantry, seasoningsOn),
-    checkRecipeAgainstPantry: (recipeId: number) => checkRecipeAgainstPantry(repo, pantryRepo, recipeId),
+    checkRecipeAgainstPantry: (recipeId: number, scale?: number) =>
+      checkRecipeAgainstPantry(repo, pantryRepo, recipeId, scale),
     listBookmarks: () => listBookmarks(bookmarkRepo, repo),
     listBookmarkIds: () => listBookmarkIds(bookmarkRepo),
     addBookmark: (recipeId: number) => addBookmark(bookmarkRepo, recipeId),

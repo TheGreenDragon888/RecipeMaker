@@ -5,7 +5,13 @@ import { InMemoryRecipeRepository } from '../fakes/InMemoryRecipeRepository';
 
 const repo = new InMemoryRecipeRepository(
   [
-    { id: 1, name: 'Joes A', duplicateGroup: 'DUP', activeTimeMinutes: 10, ingredients: [{ ingredient: 'ground beef' }] },
+    {
+      id: 1,
+      name: 'Joes A',
+      duplicateGroup: 'DUP',
+      activeTimeMinutes: 10,
+      ingredients: [{ ingredient: 'ground beef', quantityMin: 1.5, quantityMax: 1.5, unit: 'lb' }],
+    },
     { id: 2, name: 'Joes B', duplicateGroup: 'DUP', activeTimeMinutes: 20, ingredients: [{ ingredient: 'ground beef' }] },
   ],
   { beef: 'ground beef' },
@@ -84,6 +90,10 @@ describe('createRecipeServices', () => {
 
   it('wires pantry checks to the pantry and recipe repositories', async () => {
     expect((await services.checkRecipeAgainstPantry(1))?.get(1)?.status).toBe('have');
+  });
+
+  it('passes the scale through to pantry checks', async () => {
+    expect((await services.checkRecipeAgainstPantry(1, 2))?.get(1)?.status).toBe('notEnough');
   });
 
   it('wires pantry saving to the pantry repository', async () => {
