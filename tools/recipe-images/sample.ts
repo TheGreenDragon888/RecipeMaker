@@ -8,25 +8,21 @@
 //                                      [--total 150] [--min 3] [--delay-ms 1000]
 //
 // Politeness rules: robots.txt is obeyed; at most one request per second to each site (sites run side by
-// side); a site that answers 403 or 429 is left alone for the rest of the run. Nothing tries to get around
+// side); a site that answers 401, 402, 403 or 429 is left alone for the rest of the run. Nothing tries to get around
 // a block. This is wiring around the tested pieces, so it is checked by running it, not by Jest.
 import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import sharp, { type Metadata } from 'sharp';
 import { HostPacer } from './hostPacer.ts';
+import { get, MAX_IMAGE_BYTES, MAX_PAGE_BYTES, readBody, USER_AGENT } from './http.ts';
 import { pickImage } from './pickImage.ts';
 import { isRefusalStatus } from './refusal.ts';
 import { isAllowedByRobots } from './robots.ts';
 import { hostOf, sampleByHost, type SourceRow } from './sampleByHost.ts';
 import { formatReport, markRepeatedImages, summarizeSample, type SampleResult } from './sampleReport.ts';
 
-// A generic name: it says what the traffic is for and carries no personal details.
-const USER_AGENT = 'RecipeMakerStudentProject/1.0 (coursework; recipe image feasibility check)';
 const MIN_WIDTH = 400;
-const MAX_PAGE_BYTES = 5_000_000;
-const MAX_IMAGE_BYTES = 10_000_000;
-const REQUEST_TIMEOUT_MS = 20_000;
 
 interface DetailedResult extends SampleResult {
   pageUrl: string;
@@ -47,22 +43,6 @@ function readArgs(argv: string[]) {
     minPerHost: Number(value('min', '3')),
     delayMs: Number(value('delay-ms', '1000')),
   };
-}
-
-async function get(url: string, accept: string): Promise<Response> {
-  return fetch(url, {
-    headers: { 'User-Agent': USER_AGENT, Accept: accept },
-    redirect: 'follow',
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  });
-}
-
-/** Reads a response body, giving up (null) when it is larger than the limit. */
-async function readBody(response: Response, maxBytes: number): Promise<Buffer | null> {
-  const declared = Number(response.headers.get('content-length'));
-  if (declared > maxBytes) return null;
-  const body = Buffer.from(await response.arrayBuffer());
-  return body.length > maxBytes ? null : body;
 }
 
 async function main() {
