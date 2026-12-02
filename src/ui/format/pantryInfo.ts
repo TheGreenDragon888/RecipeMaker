@@ -83,6 +83,21 @@ export function formatUndoRemoveLabel(name: string): string {
   return `Undo removing ${formatIngredientName(name)}`;
 }
 
+/** Shown after Recipe detail's "Use Ingredients", beside its Undo button. */
+export function formatUsedIngredients(recipeName: string): string {
+  return `Used the ingredients for ${recipeName}.`;
+}
+
+/** The Undo button's label for screen readers after "Use Ingredients". */
+export function formatUndoUseLabel(recipeName: string): string {
+  return `Undo using the ingredients for ${recipeName}`;
+}
+
+/** Shown after "Use Ingredients" when nothing on the list could be taken (a swap whose unit doesn't convert). */
+export function formatNothingToUse(recipeName: string): string {
+  return `Nothing in your pantry to use for ${recipeName}.`;
+}
+
 /** Shown when a staple is picked in the add field: matching already counts it as on hand. */
 export function formatStapleAssumed(name: string): string {
   return `Recipes already assume you have ${name}.`;

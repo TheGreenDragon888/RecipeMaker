@@ -1,7 +1,9 @@
 // PRESENTATION LAYER: one recipe — times, servings, ingredients (each checked against the saved pantry, with a
 // legend), steps, its source and similar recipes, with the board's bookmark button in the footer. The scale
 // buttons beside the Ingredients heading (1/4× to 4×) multiply the amounts, servings, yield and step amounts, and
-// the pantry is checked again at that scale; every recipe opens at 1×. The mockup's banner is drawn as a tinted
+// the pantry is checked again at that scale; every recipe opens at 1×. The footer has the board's bookmark button,
+// "Return to Pantry" (outlined) and "Use Ingredients", which goes back to the Pantry to take the recipe's amounts
+// (at the scale shown) out of it; it's greyed out when the pantry has nothing the recipe would take. The mockup's banner is drawn as a tinted
 // placeholder with an icon, since there are no photos. Its status pill is left out: no data or service rule
 // backs it yet.
 import React, { useEffect, useState } from 'react';
@@ -10,6 +12,7 @@ import type { RecipeServices } from '../../createRecipeServices';
 import { RecipeNotFoundError } from '../../domain/errors';
 import { orderIngredientLines } from '../../domain/ingredientOrder';
 import type { PantryCheck } from '../../domain/pantryCheck';
+import { hasPantryItemsToUse } from '../../domain/pantryDeduct';
 import type { RecipeSummary } from '../../domain/recipe';
 import { scaleIngredientsBy, scaleServings, scaleYield } from '../../domain/scaleIngredients';
 import type { RecipeDetail } from '../../services/getRecipeDetail';
@@ -49,6 +52,8 @@ type Props = {
   onOpenRecipe: (recipeId: number) => void;
   onBack: () => void;
   onReturnToPantry: () => void;
+  /** "Use Ingredients": back to the Pantry, which takes this recipe's amounts at `scale` out of the pantry. */
+  onUseIngredients: (recipeId: number, scale: number) => void;
   /** Opens the recipe's original page in the browser; tests pass a fake. */
   openLink?: (url: string) => Promise<unknown>;
   /** Changes when the screen comes back into view, so bookmarks and pantry changes made elsewhere show here. */
@@ -63,6 +68,7 @@ export function RecipeDetailScreen({
   onOpenRecipe,
   onBack,
   onReturnToPantry,
+  onUseIngredients,
   openLink = (url) => Linking.openURL(url),
   refreshKey = 0,
 }: Props) {
@@ -222,6 +228,10 @@ export function RecipeDetailScreen({
     );
   }
 
+  // The same checks the circles show decide whether "Use Ingredients" has anything to take.
+  const canUseIngredients =
+    load.status === 'done' && checks !== null && hasPantryItemsToUse(scaleIngredientsBy(load.detail.ingredients, scale), checks);
+
   return (
     <View style={styles.screen}>
       {/* Once the recipe is shown, the banner scrolls with it; until then it stays at the top. */}
@@ -248,7 +258,23 @@ export function RecipeDetailScreen({
             onPress={() => toggle(load.detail.recipe.id)}
           />
         ) : null}
-        <PrimaryButton label="Return to Pantry" onPress={onReturnToPantry} wrapperStyle={styles.footerMain} />
+        <PrimaryButton
+          label="Return to Pantry"
+          variant="outlined"
+          compact
+          onPress={onReturnToPantry}
+          wrapperStyle={styles.footerMain}
+        />
+        <PrimaryButton
+          label="Use Ingredients"
+          compact
+          hint="Returns to the Pantry and takes these amounts out of it"
+          disabled={!canUseIngredients}
+          onPress={() => {
+            if (load.status === 'done') onUseIngredients(load.detail.recipe.id, scale);
+          }}
+          wrapperStyle={styles.footerMain}
+        />
       </View>
 
       {saveFailed ? <NoticeBar message="Couldn't update your bookmark." bottom={NOTICE_ABOVE_FOOTER} /> : null}
@@ -308,7 +334,7 @@ const styles = StyleSheet.create({
   similarList: { gap: spacing.lg },
   footer: {
     flexDirection: 'row',
-    gap: 10,
+    gap: spacing.sm,
     paddingTop: spacing.lg,
     paddingHorizontal: spacing.screen,
     paddingBottom: spacing.md,

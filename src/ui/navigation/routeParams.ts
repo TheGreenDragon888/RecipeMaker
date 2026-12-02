@@ -29,3 +29,26 @@ export function recipeIdFromParam(value: RouteParam): number | null {
   if (typeof value !== 'string' || !/^\d+$/.test(value)) return null;
   return Number(value);
 }
+
+/**
+ * Recipe detail's "Use Ingredients": which recipe to take out of the pantry, at what scale. `key` is new for each
+ * tap, so the Pantry screen applies a request once, even when the same recipe is used twice in a row.
+ */
+export type PantryUseRequest = { recipeId: number; scale: number; key: string };
+
+/** The request as Pantry route params, for router.dismissTo. */
+export function pantryUseParams({ recipeId, scale, key }: PantryUseRequest) {
+  return { useRecipe: String(recipeId), useScale: String(scale), useKey: key };
+}
+
+/** The params that unset the request, for router.setParams once the Pantry screen has applied it. */
+export const CLEARED_PANTRY_USE_PARAMS = { useRecipe: undefined, useScale: undefined, useKey: undefined };
+
+/** The request in the Pantry route's params, or null unless all three are there and make sense. */
+export function pantryUseFromParams(params: Record<string, RouteParam>): PantryUseRequest | null {
+  const recipeId = recipeIdFromParam(params.useRecipe);
+  const scale = typeof params.useScale === 'string' ? Number(params.useScale) : Number.NaN;
+  const key = params.useKey;
+  if (recipeId === null || !(scale > 0) || typeof key !== 'string' || key === '') return null;
+  return { recipeId, scale, key };
+}

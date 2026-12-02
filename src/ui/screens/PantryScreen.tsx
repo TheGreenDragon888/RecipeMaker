@@ -10,6 +10,9 @@
 // The list and the seasonings are kept between launches: the saved pantry loads when the screen opens (adding
 // waits for it), and every change after that is saved. If it can't load, nothing is saved that session, so the
 // saved pantry it couldn't read isn't overwritten.
+// Recipe detail's "Use Ingredients" comes back here as a request (the route's params): once the saved pantry has
+// loaded, this screen takes the recipe's amounts out of its own list (it stays the one place the pantry is saved
+// from) and offers Undo for 5 seconds.
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, Keyboard, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { RecipeServices } from '../../createRecipeServices';
@@ -49,9 +52,13 @@ import {
   formatRestoreChanges,
   formatSeasoningAdded,
   formatStapleAssumed,
+  formatNothingToUse,
   formatUndoRemoveLabel,
+  formatUndoUseLabel,
   formatUnknownIngredient,
+  formatUsedIngredients,
 } from '../format/pantryInfo';
+import type { PantryUseRequest } from '../navigation/routeParams';
 import { dockSpot } from '../platform/dockLayout';
 import { colors, dock, fonts, fontSize, radii, shadows, spacing } from '../theme';
 
@@ -66,6 +73,10 @@ type Props = {
   bottomInset?: number;
   /** Called with true while a sheet shows (the dock must move out of its way) and false once it's gone. */
   onSheetShownChange?: (shown: boolean) => void;
+  /** Recipe detail's "Use Ingredients": a recipe to take out of the pantry. Each key is used once. */
+  useRequest?: PantryUseRequest | null;
+  /** Called once a request is dealt with, so the route can clear it from its params. */
+  onUseRequestHandled?: () => void;
 };
 
 /** Which sheet is open: the seasoning tray, or the amount sheet for one ingredient. Never both. */
@@ -78,6 +89,8 @@ export function PantryScreen({
   bottomClearance = dock.clearance,
   bottomInset = 0,
   onSheetShownChange,
+  useRequest = null,
+  onUseRequestHandled,
 }: Props) {
   const [pantry, setPantry] = useState<PantryItem[]>([]);
   const [text, setText] = useState('');
@@ -183,6 +196,41 @@ export function PantryScreen({
     if (restore !== 'ready') return;
     services.savePantry(pantry, seasoningsOn).catch(() => setNotice(problem('Couldn’t save your pantry.')));
   }, [services, restore, pantry, seasoningsOn]);
+
+  // "Use Ingredients" from Recipe detail: once the saved pantry has loaded, take the recipe's amounts out of this
+  // list. The save above stores the result, and Undo puts the list back as it was.
+  const usedRequestKey = useRef<string | null>(null);
+  useEffect(() => {
+    if (!useRequest || restore === 'loading' || usedRequestKey.current === useRequest.key) return;
+    usedRequestKey.current = useRequest.key;
+    onUseRequestHandled?.();
+    if (restore === 'failed') {
+      setNotice(problem('Couldn’t use the ingredients, because your saved pantry didn’t load.'));
+      return;
+    }
+    const before = pantry;
+    services.deductRecipeFromPantry(useRequest.recipeId, useRequest.scale, { items: before, seasoningsOn }).then(
+      ({ recipeName, pantry: after }) => {
+        const changed = after.length !== before.length || after.some((item, i) => item !== before[i]);
+        if (!changed) return setNotice(information(formatNothingToUse(recipeName)));
+        setPantry(after);
+        setNotice({
+          text: formatUsedIngredients(recipeName),
+          hidesItself: true,
+          lastsMs: UNDO_NOTICE_MS,
+          action: {
+            label: 'Undo',
+            accessibilityLabel: formatUndoUseLabel(recipeName),
+            onPress: () => {
+              setPantry(before);
+              setNotice(null);
+            },
+          },
+        });
+      },
+      () => setNotice(problem('Couldn’t use the ingredients.')),
+    );
+  }, [services, useRequest, onUseRequestHandled, restore, pantry, seasoningsOn]);
 
   /** Asks for the suggestions for some text and shows them, unless newer text (or the field losing focus) overtakes the reply. */
   function lookUpSuggestions(value: string) {

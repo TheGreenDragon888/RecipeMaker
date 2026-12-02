@@ -12,6 +12,9 @@ import {
   formatStapleAssumed,
   formatTrayCount,
   formatUndoRemoveLabel,
+  formatUndoUseLabel,
+  formatUsedIngredients,
+  formatNothingToUse,
   formatUnknownIngredient,
 } from '../../../src/ui/format/pantryInfo';
 
@@ -198,5 +201,23 @@ describe('formatRemovedNotice', () => {
 describe('formatUndoRemoveLabel', () => {
   it("names the ingredient Undo brings back, for screen readers", () => {
     expect(formatUndoRemoveLabel('garlic')).toBe('Undo removing Garlic');
+  });
+});
+
+describe('formatUsedIngredients', () => {
+  it("says which recipe's ingredients came out of the pantry", () => {
+    expect(formatUsedIngredients('Sloppy Joes')).toBe('Used the ingredients for Sloppy Joes.');
+  });
+});
+
+describe('formatUndoUseLabel', () => {
+  it('names the recipe for screen readers', () => {
+    expect(formatUndoUseLabel('Sloppy Joes')).toBe('Undo using the ingredients for Sloppy Joes');
+  });
+});
+
+describe('formatNothingToUse', () => {
+  it('says the pantry had nothing the recipe takes', () => {
+    expect(formatNothingToUse('Sloppy Joes')).toBe('Nothing in your pantry to use for Sloppy Joes.');
   });
 });

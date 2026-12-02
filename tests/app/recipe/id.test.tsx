@@ -81,4 +81,21 @@ describe('recipe route', () => {
     await act(async () => screenProps().onReturnToPantry());
     expect(router.dismissTo).toHaveBeenCalledWith('/');
   });
+
+  it('goes back to the pantry route with a request to use the ingredients at the scale shown', async () => {
+    await renderRoute({ id: '42' });
+    await act(async () => screenProps().onUseIngredients(42, 2));
+    expect(router.dismissTo).toHaveBeenLastCalledWith({
+      pathname: '/',
+      params: { useRecipe: '42', useScale: '2', useKey: expect.any(String) },
+    });
+  });
+
+  it('gives every use a new key, so using a recipe twice takes it out twice', async () => {
+    await renderRoute({ id: '42' });
+    await act(async () => screenProps().onUseIngredients(42, 1));
+    await act(async () => screenProps().onUseIngredients(42, 1));
+    const keys = jest.mocked(router.dismissTo).mock.calls.slice(-2).map(([href]) => (href as unknown as { params: { useKey: string } }).params.useKey);
+    expect(new Set(keys).size).toBe(2);
+  });
 });

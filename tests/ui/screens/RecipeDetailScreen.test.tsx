@@ -79,6 +79,7 @@ async function setup({
   const onOpenRecipe = jest.fn();
   const onBack = jest.fn();
   const onReturnToPantry = jest.fn();
+  const onUseIngredients = jest.fn();
   const detailFor = (id: number | null) => (
     <RecipeDetailScreen
       services={services}
@@ -86,6 +87,7 @@ async function setup({
       onOpenRecipe={onOpenRecipe}
       onBack={onBack}
       onReturnToPantry={onReturnToPantry}
+      onUseIngredients={onUseIngredients}
       openLink={openLink}
     />
   );
@@ -102,6 +104,7 @@ async function setup({
     onOpenRecipe,
     onBack,
     onReturnToPantry,
+    onUseIngredients,
     showRecipe,
   };
 }
@@ -649,5 +652,64 @@ describe('RecipeDetailScreen scale buttons', () => {
     await fireEvent.press(scaleButton('Double amounts'));
     await showRecipe(8);
     expect(selectedScale()).toEqual(['Amounts as written']);
+  });
+});
+
+describe('RecipeDetailScreen footer', () => {
+  const useIngredients = () => screen.getByRole('button', { name: 'Use Ingredients' });
+  const isDisabled = () => useIngredients().props.accessibilityState.disabled;
+  /** Garlic is on hand; the soy sauce is missing. */
+  const withGarlic = () => setup({ checkRecipeAgainstPantry: jest.fn().mockResolvedValue(gotGarlicNotSoy) });
+
+  it('offers Use Ingredients after Return to Pantry, as on the board', async () => {
+    await withGarlic();
+    const text = shownText();
+    expect(text.indexOf('Return to Pantry')).toBeLessThan(text.indexOf('Use Ingredients'));
+  });
+
+  it('outlines Return to Pantry and fills Use Ingredients', async () => {
+    await withGarlic();
+    expect([styleOf(returnToPantry()).backgroundColor, styleOf(useIngredients()).backgroundColor]).toEqual([
+      colors.surface,
+      colors.accent,
+    ]);
+  });
+
+  it('keeps the bookmark button in the same row', async () => {
+    await withGarlic();
+    expect(layoutBoxOf(useIngredients()).parent).toBe(layoutBoxOf(screen.getByRole('button', { name: 'Save Sloppy Joes' })).parent);
+  });
+
+  it('tells a screen reader what Use Ingredients does', async () => {
+    await withGarlic();
+    expect(useIngredients().props.accessibilityHint).toBe('Returns to the Pantry and takes these amounts out of it');
+  });
+
+  it('uses the ingredients at the scale shown', async () => {
+    const { onUseIngredients } = await withGarlic();
+    await fireEvent.press(screen.getByRole('button', { name: 'Double amounts' }));
+    await fireEvent.press(useIngredients());
+    expect(onUseIngredients).toHaveBeenCalledWith(7, 2);
+  });
+
+  it('can use the ingredients when the pantry has some of them', async () => {
+    await withGarlic();
+    expect(isDisabled()).toBe(false);
+  });
+
+  it('greys out Use Ingredients when there is no pantry to take from', async () => {
+    await setup();
+    expect(isDisabled()).toBe(true);
+  });
+
+  it('greys out Use Ingredients when the pantry has none of the ingredients', async () => {
+    const nothing = new Map<number, PantryCheck>([[1, { status: 'missing' }], [2, { status: 'missing' }]]);
+    await setup({ checkRecipeAgainstPantry: jest.fn().mockResolvedValue(nothing) });
+    expect(isDisabled()).toBe(true);
+  });
+
+  it('greys out Use Ingredients while the recipe loads', async () => {
+    await setup({ getRecipeDetail: jest.fn(() => new Promise(() => {})) });
+    expect(isDisabled()).toBe(true);
   });
 });

@@ -92,6 +92,11 @@ describe('createRecipeServices', () => {
     expect((await services.checkRecipeAgainstPantry(1))?.get(1)?.status).toBe('have');
   });
 
+  it('wires using a recipe\'s ingredients to the recipe repository', async () => {
+    const onHand = { items: [{ name: 'ground beef', quantity: 2, unit: 'lb' }], seasoningsOn: [] };
+    expect((await services.deductRecipeFromPantry(1, 1, onHand)).pantry).toEqual([{ name: 'ground beef', quantity: 0.5, unit: 'lb' }]);
+  });
+
   it('passes the scale through to pantry checks', async () => {
     expect((await services.checkRecipeAgainstPantry(1, 2))?.get(1)?.status).toBe('notEnough');
   });

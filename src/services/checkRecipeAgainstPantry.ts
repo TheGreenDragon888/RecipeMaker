@@ -6,16 +6,20 @@ import type { RecipeRepository } from '../domain/RecipeRepository';
 import { scaleIngredientsBy } from '../domain/scaleIngredients';
 import { loadSavedPantry } from './loadSavedPantry';
 
-/** Each line's check against what's on hand. Substitutes are resolved through the aliases first ("hamburger buns" → "hamburger bun"). */
+/** The ingredient each line's substitute resolves to through the aliases ("hamburger buns" → "hamburger bun"), by line number. */
+export async function resolveSubstituteNames(recipeRepo: RecipeRepository, lines: RecipeIngredient[]): Promise<Map<number, string>> {
+  const withSubstitute = lines.filter((line) => line.substitute !== null);
+  const resolved = await recipeRepo.resolveIngredientNames(withSubstitute.map((line) => line.substitute as string));
+  return new Map(withSubstitute.map((line, i) => [line.lineNumber, resolved[i]]));
+}
+
+/** Each line's check against what's on hand. Substitutes are resolved through the aliases first. */
 export async function checkLinesAgainstOnHand(
   recipeRepo: RecipeRepository,
   lines: RecipeIngredient[],
   onHand: OnHand,
 ): Promise<Map<number, PantryCheck>> {
-  const withSubstitute = lines.filter((line) => line.substitute !== null);
-  const resolved = await recipeRepo.resolveIngredientNames(withSubstitute.map((line) => line.substitute as string));
-  const substituteNames = new Map(withSubstitute.map((line, i) => [line.lineNumber, resolved[i]]));
-  return checkRecipeLines(lines, onHand, substituteNames);
+  return checkRecipeLines(lines, onHand, await resolveSubstituteNames(recipeRepo, lines));
 }
 
 /**

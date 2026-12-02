@@ -1451,3 +1451,120 @@ describe('PantryScreen', () => {
     });
   });
 });
+
+describe('PantryScreen using a recipe\'s ingredients', () => {
+  const garlic: PantryItem = { name: 'garlic', quantity: 6, unit: 'clove' };
+  const onion: PantryItem = { name: 'onion', quantity: 2, unit: 'each' };
+  const request = { recipeId: 7, scale: 2, key: '1' };
+  const afterCooking = { recipeName: 'Sloppy Joes', pantry: [{ ...garlic, quantity: 3 }, onion] };
+  const press = async (name: string) => fireEvent.press(screen.getByRole('button', { name }));
+
+  async function showPantry({
+    useRequest = request as typeof request | null,
+    loadSavedPantry = jest.fn().mockResolvedValue(restored([garlic, onion], ['paprika'])),
+    deductRecipeFromPantry = jest.fn().mockResolvedValue(afterCooking),
+  } = {}) {
+    const savePantry = jest.fn().mockResolvedValue(undefined);
+    const onUseRequestHandled = jest.fn();
+    const services = {
+      suggestIngredients: jest.fn().mockResolvedValue([]),
+      findIngredient: jest.fn(),
+      getPantryCatalog: stillLoading(),
+      loadSavedPantry,
+      savePantry,
+      deductRecipeFromPantry,
+    } as unknown as RecipeServices;
+    const view = (req: typeof request | null) => (
+      <PantryScreen services={services} onFindRecipes={jest.fn()} now={sixPm} useRequest={req} onUseRequestHandled={onUseRequestHandled} />
+    );
+    await render(view(useRequest));
+    await act(async () => {});
+    const showRequest = async (req: typeof request | null) => {
+      await screen.rerender(view(req));
+      await act(async () => {});
+    };
+    return { savePantry, deductRecipeFromPantry, onUseRequestHandled, showRequest };
+  }
+
+  it('works out the pantry after cooking from the pantry it loaded', async () => {
+    const { deductRecipeFromPantry } = await showPantry();
+    expect(deductRecipeFromPantry).toHaveBeenCalledWith(7, 2, { items: [garlic, onion], seasoningsOn: ['paprika'] });
+  });
+
+  it('saves the pantry after cooking', async () => {
+    const { savePantry } = await showPantry();
+    expect(savePantry).toHaveBeenLastCalledWith(afterCooking.pantry, ['paprika']);
+  });
+
+  it('says which recipe it used, with Undo', async () => {
+    await showPantry();
+    expect([shownText(), screen.getByRole('button', { name: 'Undo using the ingredients for Sloppy Joes' })]).toEqual([
+      expect.arrayContaining(['Used the ingredients for Sloppy Joes.']),
+      expect.anything(),
+    ]);
+  });
+
+  it('puts the pantry back as it was when Undo is tapped', async () => {
+    const { savePantry } = await showPantry();
+    await press('Undo using the ingredients for Sloppy Joes');
+    expect(savePantry).toHaveBeenLastCalledWith([garlic, onion], ['paprika']);
+  });
+
+  it('tells the route the request is handled, so it can clear it', async () => {
+    const { onUseRequestHandled } = await showPantry();
+    expect(onUseRequestHandled).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses a request only once', async () => {
+    const { deductRecipeFromPantry, showRequest } = await showPantry();
+    await showRequest({ ...request });
+    expect(deductRecipeFromPantry).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses a new request for the same recipe again', async () => {
+    const { deductRecipeFromPantry, showRequest } = await showPantry();
+    await showRequest({ ...request, key: '2' });
+    expect(deductRecipeFromPantry).toHaveBeenCalledTimes(2);
+  });
+
+  it('does nothing without a request', async () => {
+    const { deductRecipeFromPantry } = await showPantry({ useRequest: null });
+    expect(deductRecipeFromPantry).not.toHaveBeenCalled();
+  });
+
+  it('waits for the saved pantry to load first', async () => {
+    const load = deferred<RestoredPantry>();
+    const { deductRecipeFromPantry } = await showPantry({ loadSavedPantry: jest.fn(() => load.promise) });
+    expect(deductRecipeFromPantry).not.toHaveBeenCalled();
+    await act(async () => load.resolve(restored([garlic], [])));
+    expect(deductRecipeFromPantry).toHaveBeenCalledWith(7, 2, { items: [garlic], seasoningsOn: [] });
+  });
+
+  it('changes nothing, and says so, when the saved pantry did not load', async () => {
+    const { deductRecipeFromPantry } = await showPantry({ loadSavedPantry: jest.fn().mockRejectedValue(new Error('user.db')) });
+    expect([deductRecipeFromPantry.mock.calls.length, shownText()]).toEqual([
+      0,
+      expect.arrayContaining(['Couldn’t use the ingredients, because your saved pantry didn’t load.']),
+    ]);
+  });
+
+  it('keeps the pantry, and says so, when the ingredients cannot be worked out', async () => {
+    const { savePantry } = await showPantry({ deductRecipeFromPantry: jest.fn().mockRejectedValue(new Error('recipes.db')) });
+    expect([savePantry.mock.lastCall, shownText()]).toEqual([
+      [[garlic, onion], ['paprika']],
+      expect.arrayContaining(['Couldn’t use the ingredients.']),
+    ]);
+  });
+
+  it('says so, without Undo, when there was nothing to take', async () => {
+    const unchanged = jest.fn(async (_id: number, _scale: number, onHand: { items: PantryItem[] }) => ({
+      recipeName: 'Sloppy Joes',
+      pantry: onHand.items,
+    }));
+    await showPantry({ deductRecipeFromPantry: unchanged });
+    expect([shownText(), screen.queryByRole('button', { name: 'Undo using the ingredients for Sloppy Joes' })]).toEqual([
+      expect.arrayContaining(['Nothing in your pantry to use for Sloppy Joes.']),
+      null,
+    ]);
+  });
+});
