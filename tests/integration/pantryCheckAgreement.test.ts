@@ -1,6 +1,6 @@
 // The recipe screen's pantry checks must agree with the counts on Results ("5/7 ingredients on hand"), run
 // through the real services against the bundled recipes.db. Results' matching is left as it is, so a swap counts
-// as missing there, and "not enough" (amounts aren't compared there) as on hand.
+// as missing there (one that runs short too), and "not enough" (amounts aren't compared there) as on hand.
 import { SqliteRecipeRepository } from '../../src/data/SqliteRecipeRepository';
 import type { PantryItem } from '../../src/domain/pantry';
 import type { PantryCheck } from '../../src/domain/pantryCheck';
@@ -41,10 +41,19 @@ const PANTRIES: { name: string; items: PantryItem[]; seasoningsOn: string[]; cov
     seasoningsOn: [],
     covers: ['have', 'swap'],
   },
+  {
+    // Easiest Burrito Bowl Meal Prep needs 1 lb of ground turkey (or beef), with only 1/2 lb of beef: a swap that
+    // runs short, which Results counts as missing like any swap.
+    name: 'a pantry whose swap runs short',
+    items: [...['rice', 'taco seasoning', 'frozen corn', 'black bean', 'cheese', 'salsa'].map((name) => item(name, 5)), item('ground beef', 0.5)],
+    seasoningsOn: [],
+    covers: ['have', 'swapShort'],
+  },
 ];
 
 const ON_HAND: PantryCheck['status'][] = ['have', 'notEnough'];
-const NOT_ON_HAND: PantryCheck['status'][] = ['missing', 'swap'];
+// A swap that runs short is still a swap to Results, so it counts as missing there.
+const NOT_ON_HAND: PantryCheck['status'][] = ['missing', 'swap', 'swapShort'];
 
 describe.each(PANTRIES)('pantry checks for $name', ({ items, seasoningsOn, covers }) => {
   const pantryRepo = new InMemoryPantryRepository({ items, seasoningsOn });

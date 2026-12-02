@@ -1,6 +1,7 @@
 // BUSINESS LAYER: how ready a whole recipe is to cook from the pantry, built from its lines' pantry checks, and which
 // recipes each filter chip holds. The counts agree with Results (see tests/integration/pantryCheckAgreement.test.ts):
-// an ingredient there isn't enough of counts as on hand, and a swapped one doesn't.
+// an ingredient there isn't enough of counts as on hand, and a swapped one doesn't. A swap that runs short counts
+// as something to buy: more of the substitute.
 import type { PantryCheck } from './pantryCheck';
 import type { RecipeIngredient } from './recipe';
 
@@ -36,10 +37,10 @@ export type ReadinessFilter = 'all' | 'ready' | 'swap' | 'almost';
 /** The most ingredients to buy for a recipe to still be "almost there". */
 const ALMOST_THERE_MAX = 2;
 
-type CountedCheck = Extract<PantryCheck, { status: 'have' | 'notEnough' | 'swap' | 'missing' }>;
+type CountedCheck = Extract<PantryCheck, { status: 'have' | 'notEnough' | 'swap' | 'swapShort' | 'missing' }>;
 
 /** When one ingredient's lines differ, the higher rank decides what the ingredient counts as. */
-const RANK: Record<CountedCheck['status'], number> = { have: 0, swap: 1, notEnough: 2, missing: 3 };
+const RANK: Record<CountedCheck['status'], number> = { have: 0, swap: 1, notEnough: 2, swapShort: 2, missing: 3 };
 
 function isCounted(check: PantryCheck | undefined): check is CountedCheck {
   return check !== undefined && check.status !== 'staple' && check.status !== 'optional';
@@ -72,6 +73,7 @@ export function summarizeReadiness(
   for (const { ingredient, check } of worst.values()) {
     if (check.status === 'have' || check.status === 'notEnough') onHandCount += 1;
     if (check.status === 'missing' || check.status === 'notEnough') toBuy.push({ ingredient, kind: check.status });
+    if (check.status === 'swapShort') toBuy.push({ ingredient: check.substitute, kind: 'notEnough' });
     if (check.status === 'swap') swaps.push({ ingredient, substitute: check.substitute });
   }
 

@@ -17,6 +17,8 @@ export type OnHand = { items: PantryItem[]; seasoningsOn: string[] };
  * - notEnough: on hand, but less than the recipe's lines of it need together; `short` is how much more.
  * - swap: the pantry lacks the ingredient but has the substitute the recipe names ("or sriracha");
  *   `substitute` is the recipe's wording.
+ * - swapShort: a swap, but the substitute runs short; `short` is how much more. A swap gets only what is left of
+ *   the substitute after the recipe's own lines of it, so those lines' checks never change because of a swap.
  * - staple: assumed on hand, as matching assumes it.
  * - optional: an optional line the pantry lacks; matching doesn't count it, so it isn't missing.
  */
@@ -24,6 +26,7 @@ export type PantryCheck =
   | { status: 'have'; have: ShownAmount | null }
   | { status: 'notEnough'; have: ShownAmount; short: ShownAmount }
   | { status: 'swap'; substitute: string; have: ShownAmount | null }
+  | { status: 'swapShort'; substitute: string; have: ShownAmount; short: ShownAmount }
   | { status: 'staple' }
   | { status: 'optional' }
   | { status: 'missing' };
@@ -65,15 +68,35 @@ export function checkRecipeLines(
   const items = new Map(onHand.items.map((item) => [normalizeSearchTerm(item.name), item]));
   const seasoningsOn = new Set(onHand.seasoningsOn.map(normalizeSearchTerm));
 
+  /** Adds `need` to what the recipe needs of the item under `key`. */
+  function addNeed(totals: Map<string, Conversion>, key: string, need: Conversion) {
+    const total = totals.get(key) ?? { amount: 0, approximate: false };
+    totals.set(key, { amount: total.amount + need.amount, approximate: total.approximate || need.approximate });
+  }
+
   // What the recipe needs of each item, all its lines together, in the item's pantry units.
   const needs = new Map<string, Conversion>();
   for (const line of lines) {
     const key = normalizeSearchTerm(line.ingredient);
     const item = items.get(key);
     const need = item && neededPantryUnits(line, item);
-    if (!need) continue;
-    const total = needs.get(key) ?? { amount: 0, approximate: false };
-    needs.set(key, { amount: total.amount + need.amount, approximate: total.approximate || need.approximate });
+    if (need) addNeed(needs, key, need);
+  }
+
+  /** The substitute's name as the pantry knows it. */
+  const substituteKey = (line: RecipeIngredient, substitute: string) =>
+    normalizeSearchTerm(substituteNames.get(line.lineNumber) ?? substitute);
+  /** Whether the line's own ingredient is on hand, so it isn't swapped. */
+  const isOnHand = (key: string) => isStaple(key) || items.has(key) || seasoningsOn.has(key);
+
+  // What the swaps need of each substitute on the Pantry list, all of them together, in its pantry units.
+  const swapNeeds = new Map<string, Conversion>();
+  for (const line of lines) {
+    if (line.substitute === null || isOnHand(normalizeSearchTerm(line.ingredient))) continue;
+    const key = substituteKey(line, line.substitute);
+    const item = items.get(key);
+    const need = item && neededPantryUnits(line, item);
+    if (need) addNeed(swapNeeds, key, need);
   }
 
   /** A line whose ingredient is on the Pantry list: enough of it, or how much is missing. */
@@ -89,10 +112,24 @@ export function checkRecipeLines(
 
   /** The substitute's amount on hand, when the pantry has it (null for a staple or a seasoning); undefined when it doesn't. */
   function substituteOnHand(line: RecipeIngredient, substitute: string): ShownAmount | null | undefined {
-    const key = normalizeSearchTerm(substituteNames.get(line.lineNumber) ?? substitute);
+    const key = substituteKey(line, substitute);
     const item = items.get(key);
     if (item) return amountIn(item, line.unit);
     return isStaple(key) || seasoningsOn.has(key) ? null : undefined;
+  }
+
+  /** A swap whose substitute is on the Pantry list: short when what the recipe's own lines leave isn't enough. */
+  function checkSwap(line: RecipeIngredient, substitute: string, have: ShownAmount | null): PantryCheck {
+    const key = substituteKey(line, substitute);
+    const item = items.get(key);
+    const swapNeed = swapNeeds.get(key);
+    const per = item && neededPantryUnits(line, item) ? pantryUnitsPer(item, line.unit) : null;
+    if (!item || !have || !swapNeed || !per) return { status: 'swap', substitute, have };
+    const direct = needs.get(key) ?? { amount: 0, approximate: false };
+    const missing = direct.amount + swapNeed.amount - item.quantity;
+    if (missing <= TOLERANCE) return { status: 'swap', substitute, have };
+    const approximate = direct.approximate || swapNeed.approximate || per.approximate;
+    return { status: 'swapShort', substitute, have, short: { amount: Math.min(missing, swapNeed.amount) / per.amount, unit: line.unit, approximate } };
   }
 
   function check(line: RecipeIngredient): PantryCheck {
@@ -103,7 +140,7 @@ export function checkRecipeLines(
     if (seasoningsOn.has(key)) return { status: 'have', have: null };
     if (line.substitute !== null) {
       const have = substituteOnHand(line, line.substitute);
-      if (have !== undefined) return { status: 'swap', substitute: line.substitute, have };
+      if (have !== undefined) return checkSwap(line, line.substitute, have);
     }
     return line.isOptional ? { status: 'optional' } : { status: 'missing' };
   }

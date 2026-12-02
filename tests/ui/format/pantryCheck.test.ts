@@ -136,3 +136,27 @@ describe('formatLegendLabel', () => {
     ]);
   });
 });
+
+describe('a swap that runs short', () => {
+  const tamariShort: PantryCheck = { status: 'swapShort', substitute: 'tamari', have: amount(4, 'tbsp'), short: amount(2, 'tbsp') };
+
+  it('says what to swap in, what is on hand and how much more is needed, in the board\'s words', () => {
+    expect(formatCheckDetail(tamariShort)).toBe('Swap: tamari — have 4 tbsp, need 2 tbsp more');
+  });
+
+  it('gives no note beside the line', () => {
+    expect(formatCheckNote(tamariShort)).toBeNull();
+  });
+
+  it('tells a screen reader the same', () => {
+    expect(formatCheckLabel(tamariShort)).toBe('Swap: tamari — have 4 tbsp, need 2 tbsp more');
+  });
+
+  it('gets the not-enough circle', () => {
+    expect(checkMark(tamariShort)).toBe('notEnough');
+  });
+
+  it('puts the not-enough chip in the legend', () => {
+    expect(legendMarks([tamariShort])).toEqual(['notEnough']);
+  });
+});

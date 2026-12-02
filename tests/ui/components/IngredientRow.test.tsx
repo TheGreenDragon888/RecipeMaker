@@ -87,3 +87,28 @@ describe('IngredientRow', () => {
     expect(styleOf(row('In your pantry, have 6 cloves')).borderBottomWidth).toBeUndefined();
   });
 });
+
+describe('IngredientRow for a swap that runs short', () => {
+  const DETAIL = 'Swap: tamari — have 4 tbsp, need 2 tbsp more';
+  const tamariShort: PantryCheck = {
+    status: 'swapShort',
+    substitute: 'tamari',
+    have: { amount: 4, unit: 'tbsp', approximate: false },
+    short: { amount: 2, unit: 'tbsp', approximate: false },
+  };
+
+  it('draws the amber dash of a line there is not enough of', async () => {
+    await rowFor(tamariShort);
+    expect(shownIcons()).toEqual(['minus']);
+  });
+
+  it('tints the row amber, as on the board', async () => {
+    await rowFor(tamariShort);
+    expect(styleOf(row(DETAIL)).backgroundColor).toBe(colors.amberWash);
+  });
+
+  it('writes what is short under the line in bold amber', async () => {
+    await rowFor(tamariShort);
+    expect([textStyle(DETAIL).color, textStyle(DETAIL).fontFamily]).toEqual([colors.amber, fonts.bold]);
+  });
+});
