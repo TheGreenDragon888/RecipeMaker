@@ -4,7 +4,7 @@ import type { RecipeServices } from '../../../src/createRecipeServices';
 import type { ReadinessStatus, RecipeReadiness } from '../../../src/domain/recipeReadiness';
 import type { PantryMatch } from '../../../src/services/findRecipesFromPantry';
 import { ResultsScreen } from '../../../src/ui/screens/ResultsScreen';
-import { isLoading, recipeCardNames, recipeCards, shownIcons, shownText, styleOf } from '../../support/screen';
+import { isLoading, layoutBoxOf, recipeCardNames, recipeCards, shownIcons, shownText, styleOf } from '../../support/screen';
 
 function makeMatch(id: number, name: string): PantryMatch {
   return {
@@ -231,9 +231,23 @@ describe('ResultsScreen filters', () => {
   const choose = (name: string) => fireEvent.press(screen.getByRole('button', { name }));
   const showRecipes = (count: number) => screen.getByRole('button', { name: `Show ${count} ${count === 1 ? 'recipe' : 'recipes'}` });
 
-  it('puts a Filters button under the title', async () => {
+  it('puts the Filters button beside the title, at the right end of its row', async () => {
     await setup();
-    expect(filtersButton()).toBeOnTheScreen();
+    const heading = screen.getByText('Recipes for You').parent!;
+    const row = heading.parent!;
+    expect(styleOf(row).flexDirection).toBe('row');
+    expect(row.children).toEqual([heading, layoutBoxOf(filtersButton())]);
+  });
+
+  it('gives the heading the rest of the row, which pushes the button to the right edge', async () => {
+    await setup();
+    expect(styleOf(screen.getByText('Recipes for You').parent!).flex).toBe(1);
+  });
+
+  it('shrinks the title to stay on one line beside the button on a narrow phone', async () => {
+    await setup();
+    const { numberOfLines, adjustsFontSizeToFit } = screen.getByText('Recipes for You').props;
+    expect([numberOfLines, adjustsFontSizeToFit]).toEqual([1, true]);
   });
 
   it('is closed until the Filters button is tapped', async () => {

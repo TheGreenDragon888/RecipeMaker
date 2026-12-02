@@ -1,4 +1,4 @@
-// PRESENTATION LAYER: the Filters button next to the search field (and under Results' title). It turns blue and
+// PRESENTATION LAYER: the Filters button next to the search field (and beside Results' title). It turns blue and
 // shows how many filters are selected, as on the board.
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
@@ -10,17 +10,14 @@ type Props = {
   /** How many filters are selected (domain/recipeFilter's activeFilterCount). */
   activeCount: number;
   onPress: () => void;
-  /** Layout toward the parent (alignSelf, margins). */
-  wrapperStyle?: React.ComponentProps<typeof PressableScale>['wrapperStyle'];
 };
 
-export function FiltersButton({ activeCount, onPress, wrapperStyle }: Props) {
+export function FiltersButton({ activeCount, onPress }: Props) {
   const active = activeCount > 0;
   const color = active ? colors.blue : colors.text;
   return (
     <PressableScale
       size="button"
-      wrapperStyle={wrapperStyle}
       accessibilityRole="button"
       accessibilityLabel={active ? `Filters, ${activeCount} active` : 'Filters'}
       onPress={onPress}

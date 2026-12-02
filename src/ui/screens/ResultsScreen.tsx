@@ -96,9 +96,16 @@ export function ResultsScreen({ services, pantry, onOpenRecipe, onBack, bottomIn
     <View style={styles.screen} testID="results-screen">
       <View style={styles.header}>
         <BackButton label="Back to pantry" onPress={onBack} />
-        <Text style={styles.title}>Recipes for You</Text>
-        {pantry.length > 0 ? <Text style={styles.subtitle}>{formatMatchedAgainst(pantry.length)}</Text> : null}
-        <FiltersButton activeCount={filters.activeCount} onPress={filters.show} wrapperStyle={styles.filtersButton} />
+        <View style={styles.headingRow}>
+          <View style={styles.heading}>
+            {/* Shrinks rather than wraps when the Filters button leaves it little room. */}
+            <Text style={styles.title} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
+              Recipes for You
+            </Text>
+            {pantry.length > 0 ? <Text style={styles.subtitle}>{formatMatchedAgainst(pantry.length)}</Text> : null}
+          </View>
+          <FiltersButton activeCount={filters.activeCount} onPress={filters.show} />
+        </View>
       </View>
 
       {readinessState === 'failed' ? <Text style={styles.pantryProblem}>Couldn't check your pantry.</Text> : null}
@@ -161,14 +168,15 @@ export function ResultsScreen({ services, pantry, onOpenRecipe, onBack, bottomIn
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   header: { paddingTop: spacing.screenTop, paddingHorizontal: spacing.screen, paddingBottom: spacing.xxs },
+  // The Filters button sits beside the title, not under it, so it takes no height from the list.
+  headingRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginTop: spacing.md },
+  heading: { flex: 1 },
   title: {
-    marginTop: spacing.md,
     fontFamily: fonts.heading,
     fontSize: fontSize.screenTitle,
     color: colors.text,
   },
   subtitle: { marginTop: spacing.xs, fontFamily: fonts.regular, fontSize: fontSize.body, color: colors.textSecondary },
-  filtersButton: { alignSelf: 'flex-start', marginTop: spacing.md },
   pantryProblem: {
     marginTop: spacing.sm,
     marginHorizontal: spacing.screen,
