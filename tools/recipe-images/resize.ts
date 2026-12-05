@@ -154,7 +154,7 @@ async function main() {
   console.log(`  thumbnails: ${kb(summary.thumbBytes / Math.max(1, summary.images))} average`);
   console.log(`  banners:    ${kb(summary.bannerBytes / Math.max(1, summary.banners))} average`);
   console.log(`  total:      ${(summary.totalBytes / 1024 / 1024).toFixed(1)} MB`);
-  if (summary.overBudget.length) console.log(`  still over budget at the lowest quality: ${summary.overBudget.length} recipes (their sizes are in ${args.record})`);
+  if (summary.overBudget.length) console.log(`  above their size target at the lowest quality (kept): ${summary.overBudget.length} recipes`);
   if (failures.length) console.log(`  failed (${failures.length}):\n    ${failures.join('\n    ')}`);
   console.log(`Record: ${args.record}`);
   console.log(`Check by eye: ${args.out}/contact-sheet.html`);

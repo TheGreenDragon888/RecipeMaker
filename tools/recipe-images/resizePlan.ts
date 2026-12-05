@@ -2,8 +2,10 @@
 // big, how hard to compress it, and what to call the result.
 //
 // Sizes come from the screens: the card's tile is 76 x 76 points and the detail banner is the screen's
-// width by 200 points, so a 192 px square and a 720 x 370 banner look sharp on most phones while keeping
-// a thumbnail near 8 KB and a banner near 17 KB (about 25 KB a recipe, as approved).
+// width by 200 points, so a 192 px square and a 720 x 370 banner look sharp on most phones. The budgets are
+// targets the quality steps down toward: thumbnails meet theirs (about 7 KB), but about two thirds of
+// banners stay above 17 KB even at the lowest quality (22 KB on average, 28 KB a recipe). The student
+// chose to keep the full banner size anyway (2026-12-05), since only one banner loads at a time.
 import type { ImageTier } from './imageTier.ts';
 import type { ManifestRecord } from './manifest.ts';
 
