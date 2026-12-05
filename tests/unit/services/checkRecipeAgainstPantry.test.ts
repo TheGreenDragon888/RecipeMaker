@@ -29,8 +29,10 @@ const recipeRepo = new InMemoryRecipeRepository(
   tracking,
 );
 
-const check = (saved: SavedPantry, recipeId = 1) =>
-  checkRecipeAgainstPantry(recipeRepo, new InMemoryPantryRepository(saved), recipeId);
+const check = (saved: SavedPantry, recipeId = 1, scale?: number) =>
+  checkRecipeAgainstPantry(recipeRepo, new InMemoryPantryRepository(saved), recipeId, scale);
+
+const fiveCloves: SavedPantry = { items: [{ name: 'garlic', quantity: 5, unit: 'clove' }], seasoningsOn: [] };
 
 describe('checkRecipeAgainstPantry', () => {
   it('checks each line of the recipe against the saved pantry', async () => {
@@ -46,6 +48,20 @@ describe('checkRecipeAgainstPantry', () => {
   it('counts the saved seasonings as on hand', async () => {
     const checks = await check({ items: [], seasoningsOn: ['paprika'] }, 2);
     expect(checks?.get(1)).toEqual({ status: 'have', have: null });
+  });
+
+  it('compares the pantry with the recipe as written when no scale is given', async () => {
+    const checks = await check(fiveCloves);
+    expect(checks?.get(1)?.status).toBe('have');
+  });
+
+  it('compares the pantry with the scaled amounts', async () => {
+    const checks = await check(fiveCloves, 1, 2);
+    expect(checks?.get(1)).toEqual({
+      status: 'notEnough',
+      have: { amount: 5, unit: 'clove', approximate: false },
+      short: { amount: 1, unit: 'clove', approximate: false },
+    });
   });
 
   it('returns null when nothing is saved, since there is no pantry to compare with', async () => {

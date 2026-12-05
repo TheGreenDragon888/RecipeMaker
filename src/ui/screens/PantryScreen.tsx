@@ -10,6 +10,9 @@
 // The list and the seasonings are kept between launches: the saved pantry loads when the screen opens (adding
 // waits for it), and every change after that is saved. If it can't load, nothing is saved that session, so the
 // saved pantry it couldn't read isn't overwritten.
+// Recipe detail's "Use Ingredients" comes back here as a request (the route's params): once the saved pantry has
+// loaded, this screen takes the recipe's amounts out of its own list (it stays the one place the pantry is saved
+// from) and offers Undo for 5 seconds.
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, Keyboard, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { RecipeServices } from '../../createRecipeServices';
@@ -41,6 +44,7 @@ import { PressableScale } from '../components/PressableScale';
 import { PrimaryButton } from '../components/PrimaryButton';
 import { SeasoningDrawer } from '../components/SeasoningDrawer';
 import { SuggestionList } from '../components/SuggestionList';
+import { TapAwayToDismiss } from '../components/TapAwayToDismiss';
 import { formatMealTagline } from '../format/mealTagline';
 import {
   formatFindRecipesLabel,
@@ -48,9 +52,13 @@ import {
   formatRestoreChanges,
   formatSeasoningAdded,
   formatStapleAssumed,
+  formatNothingToUse,
   formatUndoRemoveLabel,
+  formatUndoUseLabel,
   formatUnknownIngredient,
+  formatUsedIngredients,
 } from '../format/pantryInfo';
+import type { PantryUseRequest } from '../navigation/routeParams';
 import { dockSpot } from '../platform/dockLayout';
 import { colors, dock, fonts, fontSize, radii, shadows, spacing } from '../theme';
 
@@ -65,6 +73,10 @@ type Props = {
   bottomInset?: number;
   /** Called with true while a sheet shows (the dock must move out of its way) and false once it's gone. */
   onSheetShownChange?: (shown: boolean) => void;
+  /** Recipe detail's "Use Ingredients": a recipe to take out of the pantry. Each key is used once. */
+  useRequest?: PantryUseRequest | null;
+  /** Called once a request is dealt with, so the route can clear it from its params. */
+  onUseRequestHandled?: () => void;
 };
 
 /** Which sheet is open: the seasoning tray, or the amount sheet for one ingredient. Never both. */
@@ -77,6 +89,8 @@ export function PantryScreen({
   bottomClearance = dock.clearance,
   bottomInset = 0,
   onSheetShownChange,
+  useRequest = null,
+  onUseRequestHandled,
 }: Props) {
   const [pantry, setPantry] = useState<PantryItem[]>([]);
   const [text, setText] = useState('');
@@ -92,6 +106,12 @@ export function PantryScreen({
   const [dropdownTop, setDropdownTop] = useState<number | undefined>(undefined);
   // Numbers each request so a slow reply for older text can't act on newer text.
   const latestRequest = useRef(0);
+  /**
+   * True from the field losing focus until it is focused again. The dropdown is closed meanwhile, so a suggestion
+   * reply that arrives in that time is dropped. (It isn't done with latestRequest, which would also cancel an
+   * ingredient the Done key was still looking up.)
+   */
+  const fieldBlurred = useRef(false);
   /** Units and the seasoning tray, loaded once. Until it loads (or if it fails), items get no unit and there's no tray. */
   const [catalog, setCatalog] = useState<PantryCatalog>(EMPTY_CATALOG);
   const [catalogFailed, setCatalogFailed] = useState(false);
@@ -177,9 +197,43 @@ export function PantryScreen({
     services.savePantry(pantry, seasoningsOn).catch(() => setNotice(problem('Couldn’t save your pantry.')));
   }, [services, restore, pantry, seasoningsOn]);
 
-  function changeText(value: string) {
-    setText(value);
-    setNotice(null);
+  // "Use Ingredients" from Recipe detail: once the saved pantry has loaded, take the recipe's amounts out of this
+  // list. The save above stores the result, and Undo puts the list back as it was.
+  const usedRequestKey = useRef<string | null>(null);
+  useEffect(() => {
+    if (!useRequest || restore === 'loading' || usedRequestKey.current === useRequest.key) return;
+    usedRequestKey.current = useRequest.key;
+    onUseRequestHandled?.();
+    if (restore === 'failed') {
+      setNotice(problem('Couldn’t use the ingredients, because your saved pantry didn’t load.'));
+      return;
+    }
+    const before = pantry;
+    services.deductRecipeFromPantry(useRequest.recipeId, useRequest.scale, { items: before, seasoningsOn }).then(
+      ({ recipeName, pantry: after }) => {
+        const changed = after.length !== before.length || after.some((item, i) => item !== before[i]);
+        if (!changed) return setNotice(information(formatNothingToUse(recipeName)));
+        setPantry(after);
+        setNotice({
+          text: formatUsedIngredients(recipeName),
+          hidesItself: true,
+          lastsMs: UNDO_NOTICE_MS,
+          action: {
+            label: 'Undo',
+            accessibilityLabel: formatUndoUseLabel(recipeName),
+            onPress: () => {
+              setPantry(before);
+              setNotice(null);
+            },
+          },
+        });
+      },
+      () => setNotice(problem('Couldn’t use the ingredients.')),
+    );
+  }, [services, useRequest, onUseRequestHandled, restore, pantry, seasoningsOn]);
+
+  /** Asks for the suggestions for some text and shows them, unless newer text (or the field losing focus) overtakes the reply. */
+  function lookUpSuggestions(value: string) {
     const request = ++latestRequest.current;
     if (!value.trim()) {
       setSuggestions([]);
@@ -187,7 +241,7 @@ export function PantryScreen({
     }
     services.suggestIngredients(value).then(
       (found) => {
-        if (request === latestRequest.current) setSuggestions(found);
+        if (request === latestRequest.current && !fieldBlurred.current) setSuggestions(found);
       },
       () => {
         if (request !== latestRequest.current) return;
@@ -195,6 +249,26 @@ export function PantryScreen({
         setNotice(problem("Couldn't load suggestions"));
       },
     );
+  }
+
+  function changeText(value: string) {
+    setText(value);
+    setNotice(null);
+    lookUpSuggestions(value);
+  }
+
+  /** The field lost focus (a tap away, the amount sheet closing the keyboard): its dropdown goes, its text stays. */
+  function leaveField() {
+    setFocused(false);
+    fieldBlurred.current = true;
+    setSuggestions([]);
+  }
+
+  /** Back in the field: the suggestions for the text still in it come back (a notice is left as it is). */
+  function enterField() {
+    setFocused(true);
+    fieldBlurred.current = false;
+    if (text.trim()) lookUpSuggestions(text);
   }
 
   /** Adds a picked ingredient: a list item in its unit, a seasoning switched on, or a staple (not added). */
@@ -294,43 +368,48 @@ export function PantryScreen({
   const listBottom = bottomClearance + FIND_BUTTON_SPACE + (hasTray ? TRAY_HANDLE_SPACE : 0);
 
   return (
+    // The tap-away wrapper goes around the parts that don't scroll (the header and field, the dropdown), never around
+    // the list: a view that takes a touch on a blank spot would stop the list scrolling from that spot, and most of a
+    // row is blank (see TapAwayToDismiss). The list closes the keyboard for its own blank spots.
     <View style={styles.screen}>
-      <View style={styles.header}>
-        <Text style={styles.title}>My Pantry</Text>
-        <Text style={styles.tagline} numberOfLines={1}>
-          {formatMealTagline(now().getHours())}
-        </Text>
-      </View>
-
-      <View
-        style={styles.addArea}
-        testID="add-area"
-        onLayout={(event) => {
-          const { y, height } = event.nativeEvent.layout;
-          setDropdownTop(y + height + spacing.sm);
-        }}
-      >
-        <View style={[styles.field, focused && styles.fieldFocused]}>
-          <Icon name="search" size={18} color={colors.textMuted} />
-          <TextInput
-            accessibilityLabel="Add an ingredient"
-            autoCapitalize="none"
-            autoCorrect={false}
-            editable={!loading}
-            onBlur={() => setFocused(false)}
-            onChangeText={changeText}
-            onFocus={() => setFocused(true)}
-            onSubmitEditing={submit}
-            placeholder="Add an ingredient…"
-            placeholderTextColor={colors.textMuted}
-            returnKeyType="done"
-            style={styles.input}
-            submitBehavior="submit"
-            value={text}
-          />
-          {text ? <ClearFieldButton label="Clear ingredient" onPress={() => changeText('')} /> : null}
+      <TapAwayToDismiss fill={false}>
+        <View style={styles.header}>
+          <Text style={styles.title}>My Pantry</Text>
+          <Text style={styles.tagline} numberOfLines={1}>
+            {formatMealTagline(now().getHours())}
+          </Text>
         </View>
-      </View>
+  
+        <View
+          style={styles.addArea}
+          testID="add-area"
+          onLayout={(event) => {
+            const { y, height } = event.nativeEvent.layout;
+            setDropdownTop(y + height + spacing.sm);
+          }}
+        >
+          <View style={[styles.field, focused && styles.fieldFocused]}>
+            <Icon name="search" size={18} color={colors.textMuted} />
+            <TextInput
+              accessibilityLabel="Add an ingredient"
+              autoCapitalize="none"
+              autoCorrect={false}
+              editable={!loading}
+              onBlur={leaveField}
+              onChangeText={changeText}
+              onFocus={enterField}
+              onSubmitEditing={submit}
+              placeholder="Add an ingredient…"
+              placeholderTextColor={colors.textMuted}
+              returnKeyType="done"
+              style={styles.input}
+              submitBehavior="submit"
+              value={text}
+            />
+            {text ? <ClearFieldButton label="Clear ingredient" onPress={() => changeText('')} /> : null}
+          </View>
+        </View>
+      </TapAwayToDismiss>
 
       <ScrollView style={styles.list} contentContainerStyle={[styles.listContent, { paddingBottom: listBottom }]} keyboardShouldPersistTaps="handled">
         {catalogFailed ? <Text style={styles.hint}>Couldn’t load units and seasonings.</Text> : null}
@@ -416,7 +495,7 @@ export function PantryScreen({
         they're drawn over the list, the tray and the sheet, as the field's area was.
       */}
       {suggestions.length > 0 || notice ? (
-        <View style={[styles.dropdown, { top: dropdownTop }]} testID="field-dropdown">
+        <TapAwayToDismiss fill={false} style={[styles.dropdown, { top: dropdownTop }]} testID="field-dropdown">
           {suggestions.length > 0 ? <SuggestionList suggestions={suggestions} typed={text} onSelect={add} /> : null}
           {notice ? (
             // Android fades the notice as one picture, not its box and words separately (see AGENTS.md §5.2).
@@ -440,7 +519,7 @@ export function PantryScreen({
               )}
             </Animated.View>
           ) : null}
-        </View>
+        </TapAwayToDismiss>
       ) : null}
     </View>
   );

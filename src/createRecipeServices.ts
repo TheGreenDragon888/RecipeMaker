@@ -2,11 +2,13 @@
 import type { Bookmark } from './domain/bookmarks';
 import type { BookmarkRepository } from './domain/BookmarkRepository';
 import type { PantryItem } from './domain/pantry';
+import type { OnHand } from './domain/pantryCheck';
 import type { PantryRepository } from './domain/PantryRepository';
 import type { RecipeRepository } from './domain/RecipeRepository';
 import { addBookmark } from './services/addBookmark';
 import { checkRecipeAgainstPantry } from './services/checkRecipeAgainstPantry';
 import { checkRecipesReadiness } from './services/checkRecipesReadiness';
+import { deductRecipeFromPantry } from './services/deductRecipeFromPantry';
 import { filterRecipes, type RecipeFilter } from './services/filterRecipes';
 import { findIngredient } from './services/findIngredient';
 import { findRecipesFromPantry, type PantryRecipeFilters } from './services/findRecipesFromPantry';
@@ -41,7 +43,10 @@ export function createRecipeServices(repo: RecipeRepository, pantryRepo: PantryR
     getPantryCatalog: () => getPantryCatalog(repo),
     loadSavedPantry: () => loadSavedPantry(pantryRepo, repo),
     savePantry: (pantry: PantryItem[], seasoningsOn: string[]) => savePantry(pantryRepo, pantry, seasoningsOn),
-    checkRecipeAgainstPantry: (recipeId: number) => checkRecipeAgainstPantry(repo, pantryRepo, recipeId),
+    checkRecipeAgainstPantry: (recipeId: number, scale?: number) =>
+      checkRecipeAgainstPantry(repo, pantryRepo, recipeId, scale),
+    deductRecipeFromPantry: (recipeId: number, scale: number, onHand: OnHand) =>
+      deductRecipeFromPantry(repo, recipeId, scale, onHand),
     listBookmarks: () => listBookmarks(bookmarkRepo, repo),
     listBookmarkIds: () => listBookmarkIds(bookmarkRepo),
     addBookmark: (recipeId: number) => addBookmark(bookmarkRepo, recipeId),

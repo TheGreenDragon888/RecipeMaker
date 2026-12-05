@@ -31,6 +31,8 @@ export function formatCheckDetail(check: PantryCheck): string | null {
       return `Not enough — have ${amountText(check.have)}, need ${amountText(check.short)} more`;
     case 'swap':
       return check.have ? `Swap: use ${check.substitute} — you have ${amountText(check.have)}` : `Swap: use ${check.substitute}`;
+    case 'swapShort':
+      return `Swap: ${check.substitute} — have ${amountText(check.have)}, need ${amountText(check.short)} more`;
     case 'missing':
       return 'Not in your pantry';
     default:
@@ -52,9 +54,13 @@ export function formatCheckLabel(check: PantryCheck): string {
   }
 }
 
-/** The circle a line gets: a staple shares the green check, and an optional line the pantry lacks gets none. */
+/**
+ * The circle a line gets: a staple shares the green check, a swap that runs short the amber dash (as on the board),
+ * and an optional line the pantry lacks gets none.
+ */
 export function checkMark(check: PantryCheck): CheckMark | null {
   if (check.status === 'staple') return 'have';
+  if (check.status === 'swapShort') return 'notEnough';
   return check.status === 'optional' ? null : check.status;
 }
 

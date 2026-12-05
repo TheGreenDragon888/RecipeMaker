@@ -1,14 +1,20 @@
 // PRESENTATION LAYER: one recipe — times, servings, ingredients (each checked against the saved pantry, with a
-// legend), steps, its source and similar recipes, with the board's bookmark button in the footer. The mockup's
-// banner is drawn as a tinted placeholder with an icon, since there are no photos. Its status pill is left out: no
-// data or service rule backs it yet.
+// legend), steps, its source and similar recipes, with the board's bookmark button in the footer. The scale
+// buttons beside the Ingredients heading (1/4× to 4×) multiply the amounts, servings, yield and step amounts, and
+// the pantry is checked again at that scale; every recipe opens at 1×. The footer has the board's bookmark button,
+// "Return to Pantry" (outlined) and "Use Ingredients", which goes back to the Pantry to take the recipe's amounts
+// (at the scale shown) out of it; it's greyed out when the pantry has nothing the recipe would take. The mockup's banner is drawn as a tinted
+// placeholder with an icon, since there are no photos. Its status pill is left out: no data or service rule
+// backs it yet.
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { RecipeServices } from '../../createRecipeServices';
 import { RecipeNotFoundError } from '../../domain/errors';
 import { orderIngredientLines } from '../../domain/ingredientOrder';
 import type { PantryCheck } from '../../domain/pantryCheck';
+import { hasPantryItemsToUse } from '../../domain/pantryDeduct';
 import type { RecipeSummary } from '../../domain/recipe';
+import { scaleIngredientsBy, scaleServings, scaleYield } from '../../domain/scaleIngredients';
 import type { RecipeDetail } from '../../services/getRecipeDetail';
 import { BackButton } from '../components/BackButton';
 import { BookmarkButton } from '../components/BookmarkButton';
@@ -18,11 +24,13 @@ import { NoticeBar } from '../components/NoticeBar';
 import { PantryCheckLegend } from '../components/PantryCheckLegend';
 import { PrimaryButton } from '../components/PrimaryButton';
 import { RecipeCard } from '../components/RecipeCard';
+import { ScaleButtons } from '../components/ScaleButtons';
 import { SourceCard } from '../components/SourceCard';
 import { StateMessage } from '../components/StateMessage';
 import { StepItem } from '../components/StepItem';
 import { formatIngredientLine } from '../format/ingredientLine';
 import { legendMarks } from '../format/pantryCheck';
+import { scaledStepSegments } from '../format/stepText';
 import {
   formatIngredientGroupHeading,
   formatServes,
@@ -44,6 +52,8 @@ type Props = {
   onOpenRecipe: (recipeId: number) => void;
   onBack: () => void;
   onReturnToPantry: () => void;
+  /** "Use Ingredients": back to the Pantry, which takes this recipe's amounts at `scale` out of the pantry. */
+  onUseIngredients: (recipeId: number, scale: number) => void;
   /** Opens the recipe's original page in the browser; tests pass a fake. */
   openLink?: (url: string) => Promise<unknown>;
   /** Changes when the screen comes back into view, so bookmarks and pantry changes made elsewhere show here. */
@@ -58,6 +68,7 @@ export function RecipeDetailScreen({
   onOpenRecipe,
   onBack,
   onReturnToPantry,
+  onUseIngredients,
   openLink = (url) => Linking.openURL(url),
   refreshKey = 0,
 }: Props) {
@@ -69,6 +80,10 @@ export function RecipeDetailScreen({
   /** Each line's check against the saved pantry; null while loading, with no pantry, or when the check failed. */
   const [checks, setChecks] = useState<Map<number, PantryCheck> | null>(null);
   const [linkFailed, setLinkFailed] = useState(false);
+  // The scale belongs to the recipe it was picked for, so a different recipe opens at 1× without an extra redraw.
+  const [picked, setPicked] = useState<{ recipeId: number | null; scale: number }>({ recipeId, scale: 1 });
+  const scale = picked.recipeId === recipeId ? picked.scale : 1;
+  const pickScale = (next: number) => setPicked({ recipeId, scale: next });
 
   useEffect(() => {
     if (recipeId === null) return;
@@ -91,9 +106,19 @@ export function RecipeDetailScreen({
         if (current) setSimilar([]);
       },
     );
-    // The pantry checks are extra too: if they fail, the ingredients show without circles.
+    // A different recipe's circles must not show on this one while its own check loads.
     setChecks(null);
-    services.checkRecipeAgainstPantry(recipeId).then(
+    return () => {
+      current = false;
+    };
+  }, [services, recipeId]);
+
+  useEffect(() => {
+    if (recipeId === null) return;
+    // The pantry checks are extra too: if they fail, the ingredients show without circles. At a new scale the
+    // old circles stay until the new check arrives, and a reply for an earlier scale or recipe is dropped.
+    let current = true;
+    services.checkRecipeAgainstPantry(recipeId, scale).then(
       (result) => {
         if (current) setChecks(result);
       },
@@ -104,7 +129,7 @@ export function RecipeDetailScreen({
     return () => {
       current = false;
     };
-  }, [services, recipeId]);
+  }, [services, recipeId, scale]);
 
   useEffect(() => watchReadiness(similar.map(({ id }) => id)), [similar, watchReadiness]);
 
@@ -128,7 +153,8 @@ export function RecipeDetailScreen({
   );
 
   function renderRecipe({ recipe, ingredients, seasonings }: RecipeDetail) {
-    const yieldText = formatYield(recipe);
+    const yieldText = formatYield(scaleYield(recipe, scale));
+    const lines = scaleIngredientsBy(ingredients, scale);
     const seasoningNames = new Set(seasonings);
     return (
       <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
@@ -142,15 +168,18 @@ export function RecipeDetailScreen({
             </View>
             <View style={styles.metaItem}>
               <Icon name="people" size={15} color={colors.textSecondary} />
-              <Text style={styles.metaText}>{formatServes(recipe)}</Text>
+              <Text style={styles.metaText}>{formatServes(scaleServings(recipe, scale))}</Text>
             </View>
             {yieldText ? <Text style={styles.metaText}>{yieldText}</Text> : null}
           </View>
 
-          <Text style={styles.sectionTitle}>Ingredients</Text>
+          <View style={styles.ingredientsHeading}>
+            <Text style={styles.ingredientsTitle}>Ingredients</Text>
+            <ScaleButtons scale={scale} onChange={pickScale} />
+          </View>
           {checks ? <PantryCheckLegend marks={legendMarks([...checks.values()])} /> : null}
           {/* Each group is sorted on its own: by pantry check, seasonings first, then A to Z. */}
-          {groupIngredientsByComponent(ingredients).map((group) => (
+          {groupIngredientsByComponent(lines).map((group) => (
             <View key={group.component ?? ''}>
               {group.component ? (
                 <Text style={styles.groupHeading}>{formatIngredientGroupHeading(group.component)}</Text>
@@ -169,7 +198,7 @@ export function RecipeDetailScreen({
           <Text style={[styles.sectionTitle, styles.stepsTitle]}>Steps</Text>
           <View style={styles.steps}>
             {recipe.steps.map((step, index) => (
-              <StepItem key={index} number={index + 1} text={step} />
+              <StepItem key={index} number={index + 1} segments={scaledStepSegments(step, scale)} />
             ))}
           </View>
 
@@ -199,6 +228,10 @@ export function RecipeDetailScreen({
     );
   }
 
+  // The same checks the circles show decide whether "Use Ingredients" has anything to take.
+  const canUseIngredients =
+    load.status === 'done' && checks !== null && hasPantryItemsToUse(scaleIngredientsBy(load.detail.ingredients, scale), checks);
+
   return (
     <View style={styles.screen}>
       {/* Once the recipe is shown, the banner scrolls with it; until then it stays at the top. */}
@@ -225,7 +258,23 @@ export function RecipeDetailScreen({
             onPress={() => toggle(load.detail.recipe.id)}
           />
         ) : null}
-        <PrimaryButton label="Return to Pantry" onPress={onReturnToPantry} wrapperStyle={styles.footerMain} />
+        <PrimaryButton
+          label="Return to Pantry"
+          variant="outlined"
+          compact
+          onPress={onReturnToPantry}
+          wrapperStyle={styles.footerMain}
+        />
+        <PrimaryButton
+          label="Use Ingredients"
+          compact
+          hint="Returns to the Pantry and takes these amounts out of it"
+          disabled={!canUseIngredients}
+          onPress={() => {
+            if (load.status === 'done') onUseIngredients(load.detail.recipe.id, scale);
+          }}
+          wrapperStyle={styles.footerMain}
+        />
       </View>
 
       {saveFailed ? <NoticeBar message="Couldn't update your bookmark." bottom={NOTICE_ABOVE_FOOTER} /> : null}
@@ -257,6 +306,19 @@ const styles = StyleSheet.create({
     fontSize: fontSize.sectionTitle,
     color: colors.text,
   },
+  // The board puts the scale buttons at the right end of the Ingredients heading's row; on a narrow phone they
+  // wrap under it instead of squeezing the heading.
+  ingredientsHeading: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    columnGap: spacing.sm,
+    rowGap: spacing.xs,
+    marginTop: spacing.xxl,
+    marginBottom: spacing.sm,
+  },
+  ingredientsTitle: { fontFamily: fonts.heading, fontSize: fontSize.sectionTitle, color: colors.text },
   stepsTitle: { marginTop: 22, marginBottom: 10 },
   steps: { gap: spacing.lg },
   groupHeading: {
@@ -272,7 +334,7 @@ const styles = StyleSheet.create({
   similarList: { gap: spacing.lg },
   footer: {
     flexDirection: 'row',
-    gap: 10,
+    gap: spacing.sm,
     paddingTop: spacing.lg,
     paddingHorizontal: spacing.screen,
     paddingBottom: spacing.md,

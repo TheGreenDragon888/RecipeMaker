@@ -5,8 +5,8 @@ import type { SavedRecipe } from '../../../src/domain/bookmarks';
 import type { ReadinessStatus, RecipeReadiness } from '../../../src/domain/recipeReadiness';
 import { BookmarksScreen, UNDO_BOOKMARK_MS } from '../../../src/ui/screens/BookmarksScreen';
 import { BOOKMARK_NOTICE_MS } from '../../../src/ui/useRecipeBookmarks';
-import { StyleSheet } from 'react-native';
-import { isLoading, recipeCards, shownOfType, shownText, styleOf } from '../../support/screen';
+import { Keyboard, StyleSheet } from 'react-native';
+import { isLoading, recipeCards, shownOfType, shownText, styleOf, touchClaimingAncestors } from '../../support/screen';
 
 const saved = (id: number, name: string): SavedRecipe => ({
   savedOrder: 10 - id,
@@ -188,6 +188,80 @@ describe('BookmarksScreen', () => {
       await setup();
       await search('pizza');
       expect(shownText()).toEqual(expect.arrayContaining(['Nothing matches', 'Try a different filter or search.']));
+    });
+  });
+
+  // Only the list closes the keyboard by itself (its scroll view); a plain View outside it takes no taps, so every
+  // other part of the screen needs the screen-wide wrapper.
+  describe('tapping away from the search box', () => {
+    let dismiss: jest.SpyInstance;
+    beforeEach(() => {
+      dismiss = jest.spyOn(Keyboard, 'dismiss');
+    });
+    afterEach(() => {
+      dismiss.mockRestore();
+    });
+
+    it('closes the keyboard when the title is tapped', async () => {
+      await setup();
+      await fireEvent.press(screen.getByText('Bookmarks'));
+      expect(dismiss).toHaveBeenCalled();
+    });
+
+    it('closes the keyboard when the summary line is tapped', async () => {
+      await setup();
+      await fireEvent.press(screen.getByText('4 saved recipes · 1 ready to cook'));
+      expect(dismiss).toHaveBeenCalled();
+    });
+
+    it('closes the keyboard when the empty message is tapped after a search finds nothing', async () => {
+      await setup();
+      await search('pizza');
+      await fireEvent.press(screen.getByText('Nothing matches'));
+      expect(dismiss).toHaveBeenCalled();
+    });
+
+    it('closes the keyboard when the screen is tapped while the bookmarks load', async () => {
+      await setup({ listBookmarks: jest.fn(() => new Promise(() => {})) });
+      await fireEvent.press(screen.getByLabelText('Loading bookmarks'));
+      expect(dismiss).toHaveBeenCalled();
+    });
+
+    it('closes the keyboard when the failure message is tapped', async () => {
+      await setup({ listBookmarks: jest.fn().mockRejectedValue(new Error('corrupt')) });
+      await fireEvent.press(screen.getByText("Couldn't load your bookmarks."));
+      expect(dismiss).toHaveBeenCalled();
+    });
+
+    it('leaves a tap on a card to open its recipe', async () => {
+      const { onOpenRecipe } = await setup();
+      await fireEvent.press(recipeCards()[0]);
+      expect(onOpenRecipe).toHaveBeenCalledWith(1);
+      expect(dismiss).not.toHaveBeenCalled();
+    });
+
+    it('leaves a tap on a filter chip to filter', async () => {
+      await setup();
+      await pressChip('Swap, 1');
+      expect(shownTitles()).toEqual(['Chicken Stir-Fry']);
+      expect(dismiss).not.toHaveBeenCalled();
+    });
+  });
+
+  // A view that takes a touch landing on a blank spot (the tap-away wrapper) stops the list under it scrolling from
+  // that spot: iOS's scroll view won't scroll with an ancestor holding the touch, and on Android that view takes the
+  // swipe. So no list may sit inside one; the lists close the keyboard for their own blank spots.
+  describe('scrolling', () => {
+    it('has no view above the list or the filter chips that takes a touch on a blank spot', async () => {
+      await setup();
+      const lists = shownOfType('RCTScrollView');
+      expect(lists.length).toBeGreaterThan(0);
+      expect(lists.map((list) => touchClaimingAncestors(list).length)).toEqual(lists.map(() => 0));
+    });
+
+    it('closes the keyboard from a blank spot in the list by the list itself', async () => {
+      await setup();
+      expect(recipeList().props.keyboardShouldPersistTaps).toBe('handled');
     });
   });
 

@@ -180,3 +180,28 @@ describe('readiness filters', () => {
     });
   });
 });
+
+describe('summarizeReadiness with a swap that runs short', () => {
+  const swapShort = (substitute: string): PantryCheck => ({ status: 'swapShort', substitute, have: amount, short: amount });
+
+  it('counts it as one to buy', () => {
+    expect(recipe(['garlic', have], ['soy sauce', swapShort('tamari')]).status).toBe('almost');
+  });
+
+  it('names more of the substitute as what to buy', () => {
+    expect(recipe(['soy sauce', swapShort('tamari')]).toBuy).toEqual([{ ingredient: 'tamari', kind: 'notEnough' }]);
+  });
+
+  it('does not list it as a swap', () => {
+    expect(recipe(['soy sauce', swapShort('tamari')]).swaps).toEqual([]);
+  });
+
+  it('does not count it as on hand, as Results counts a swap as missing', () => {
+    expect(recipe(['garlic', have], ['soy sauce', swapShort('tamari')]).onHandCount).toBe(1);
+  });
+
+  it('outranks a plain swap on another line of the same ingredient', () => {
+    const result = recipe(['soy sauce', swap('tamari')], ['soy sauce', swapShort('tamari')]);
+    expect([result.toBuy, result.swaps]).toEqual([[{ ingredient: 'tamari', kind: 'notEnough' }], []]);
+  });
+});

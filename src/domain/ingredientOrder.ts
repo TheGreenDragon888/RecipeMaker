@@ -5,12 +5,16 @@ import type { RecipeIngredient } from './recipe';
 import { normalizeSearchTerm } from './searchTerm';
 import { STAPLES } from './staples';
 
-/** Where each status sorts: what you have (staples too) first, then swaps, short, missing, and optional last. */
+/**
+ * Where each status sorts: what you have (staples too) first, then swaps, short (a swap that runs short too),
+ * missing, and optional last.
+ */
 const STATUS_RANK: Record<PantryCheck['status'], number> = {
   have: 0,
   staple: 0,
   swap: 1,
   notEnough: 2,
+  swapShort: 2,
   missing: 3,
   optional: 4,
 };

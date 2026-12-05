@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import type { RecipeServices } from '../../../src/createRecipeServices';
 import { RecipeNotFoundError } from '../../../src/domain/errors';
 import type { PantryCheck } from '../../../src/domain/pantryCheck';
@@ -9,7 +9,7 @@ import type { RecipeDetail } from '../../../src/services/getRecipeDetail';
 import { formatIngredientLine } from '../../../src/ui/format/ingredientLine';
 import { RecipeDetailScreen } from '../../../src/ui/screens/RecipeDetailScreen';
 import { makeIngredient, makeRecipe } from '../../fakes/InMemoryRecipeRepository';
-import { colors } from '../../../src/ui/theme';
+import { colors, fonts } from '../../../src/ui/theme';
 import { isLoading, layoutBoxOf, recipeCardNames, recipeCards, shownIcons, shownText, styleOf } from '../../support/screen';
 
 const sloppyJoes = makeRecipe({
@@ -79,6 +79,7 @@ async function setup({
   const onOpenRecipe = jest.fn();
   const onBack = jest.fn();
   const onReturnToPantry = jest.fn();
+  const onUseIngredients = jest.fn();
   const detailFor = (id: number | null) => (
     <RecipeDetailScreen
       services={services}
@@ -86,6 +87,7 @@ async function setup({
       onOpenRecipe={onOpenRecipe}
       onBack={onBack}
       onReturnToPantry={onReturnToPantry}
+      onUseIngredients={onUseIngredients}
       openLink={openLink}
     />
   );
@@ -102,6 +104,7 @@ async function setup({
     onOpenRecipe,
     onBack,
     onReturnToPantry,
+    onUseIngredients,
     showRecipe,
   };
 }
@@ -280,7 +283,7 @@ describe('RecipeDetailScreen', () => {
 
       it('checks the recipe it shows against the saved pantry', async () => {
         const { checkRecipeAgainstPantry } = await setup({ recipeId: 7 });
-        expect(checkRecipeAgainstPantry).toHaveBeenCalledWith(7);
+        expect(checkRecipeAgainstPantry).toHaveBeenCalledWith(7, 1);
       });
 
       it('marks each ingredient with how it compares to the pantry', async () => {
@@ -298,7 +301,8 @@ describe('RecipeDetailScreen', () => {
       it('shows a legend of the circles its ingredients use, under the heading', async () => {
         await withChecks();
         const text = shownText();
-        expect(text.slice(text.indexOf('Ingredients') + 1, text.indexOf('Ingredients') + 3)).toEqual(['Have', 'Missing']);
+        // The heading's row ends with the scale buttons; the legend comes straight after it.
+        expect(text.slice(text.indexOf('4×') + 1, text.indexOf('4×') + 3)).toEqual(['Have', 'Missing']);
       });
 
       it('shows no circles or legend when there is no pantry to compare with', async () => {
@@ -508,5 +512,204 @@ describe('RecipeDetailScreen', () => {
       await fireEvent.press(returnToPantry());
       expect(onReturnToPantry).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+describe('RecipeDetailScreen scale buttons', () => {
+  const scaleButton = (name: string) => screen.getByRole('button', { name });
+  const selectedScale = () =>
+    ['Quarter amounts', 'Half amounts', 'Amounts as written', 'Double amounts', 'Quadruple amounts'].filter(
+      (name) => scaleButton(name).props.accessibilityState.selected,
+    );
+  const PANTRY_ICONS = ['check', 'swap', 'minus', 'close'];
+  const pantryIcons = () => shownIcons().filter((icon) => PANTRY_ICONS.includes(icon));
+  /** At 2× the 3 cloves of garlic become 6, more than the 5 on hand; the soy sauce is missing either way. */
+  const checksAt = (scale: number) =>
+    new Map<number, PantryCheck>([
+      [
+        1,
+        scale === 2
+          ? {
+              status: 'notEnough',
+              have: { amount: 5, unit: 'clove', approximate: false },
+              short: { amount: 1, unit: 'clove', approximate: false },
+            }
+          : { status: 'have', have: { amount: 5, unit: 'clove', approximate: false } },
+      ],
+      [2, { status: 'missing' }],
+    ]);
+  const checkByScale = () => jest.fn((_id: number, scale = 1) => Promise.resolve(checksAt(scale)));
+
+  it('opens with the amounts as written', async () => {
+    await setup();
+    expect(selectedScale()).toEqual(['Amounts as written']);
+  });
+
+  it('sits in a row with the Ingredients heading', async () => {
+    await setup();
+    const row = screen.getByText('Ingredients').parent!;
+    expect(styleOf(row).flexDirection).toBe('row');
+    expect(within(row).getAllByRole('button')).toHaveLength(5);
+  });
+
+  it('marks the scale tapped as selected', async () => {
+    await setup();
+    await fireEvent.press(scaleButton('Double amounts'));
+    expect(selectedScale()).toEqual(['Double amounts']);
+  });
+
+  it('multiplies the ingredient amounts', async () => {
+    await setup();
+    await fireEvent.press(scaleButton('Double amounts'));
+    expect(shownText()).toEqual(expect.arrayContaining(['6 cloves garlic, minced', '4 tbsp soy sauce']));
+  });
+
+  it('shows the amounts as written again at 1×', async () => {
+    await setup();
+    await fireEvent.press(scaleButton('Double amounts'));
+    await fireEvent.press(scaleButton('Amounts as written'));
+    expect(shownText()).toEqual(expect.arrayContaining(['3 cloves garlic, minced', '2 tbsp soy sauce']));
+  });
+
+  it('multiplies the servings', async () => {
+    await setup();
+    await fireEvent.press(scaleButton('Double amounts'));
+    expect(shownText()).toContain('Serves 6–8');
+  });
+
+  it('rounds the servings to whole people', async () => {
+    await setup();
+    await fireEvent.press(scaleButton('Quarter amounts'));
+    expect(shownText()).toContain('Serves 1');
+  });
+
+  it('multiplies what the recipe makes', async () => {
+    const tacos = makeRecipe({ id: 7, yieldQuantity: 24, yieldUnit: 'piece' });
+    await setup({ getRecipeDetail: jest.fn().mockResolvedValue({ recipe: tacos, ingredients: [], seasonings: [] }) });
+    await fireEvent.press(scaleButton('Quarter amounts'));
+    expect(shownText()).toContain('Makes 6 pieces');
+  });
+
+  it('multiplies the amounts in the steps, in bold', async () => {
+    const soup = makeRecipe({ id: 7, steps: ['Add 3 cups water.'] });
+    await setup({ getRecipeDetail: jest.fn().mockResolvedValue({ recipe: soup, ingredients: [], seasonings: [] }) });
+    await fireEvent.press(scaleButton('Double amounts'));
+    expect(screen.getByText('Add 6 cups water.')).toBeTruthy();
+    expect(styleOf(screen.getByText('6 cups')).fontFamily).toBe(fonts.bold);
+  });
+
+  it('checks the pantry against the scaled amounts', async () => {
+    const { checkRecipeAgainstPantry } = await setup();
+    await fireEvent.press(scaleButton('Double amounts'));
+    expect(checkRecipeAgainstPantry).toHaveBeenLastCalledWith(7, 2);
+  });
+
+  it('shows the check made at the new scale', async () => {
+    await setup({ checkRecipeAgainstPantry: checkByScale() });
+    await fireEvent.press(scaleButton('Double amounts'));
+    expect(pantryIcons()).toContain('minus');
+  });
+
+  it('lists a line again by its new check, so one that runs short moves below what you have', async () => {
+    const onion = makeIngredient({ lineNumber: 3, ingredient: 'onion', quantityMin: 1, quantityMax: 1, unit: 'each' });
+    const withOnion: RecipeDetail = { recipe: sloppyJoes, ingredients: [garlic, onion], seasonings: [] };
+    const onHand = { status: 'have' as const, have: null };
+    const checks = jest.fn((_id: number, scale = 1) =>
+      Promise.resolve(new Map<number, PantryCheck>([[1, checksAt(scale).get(1)!], [3, onHand]])),
+    );
+    await setup({ getRecipeDetail: jest.fn().mockResolvedValue(withOnion), checkRecipeAgainstPantry: checks });
+    await fireEvent.press(scaleButton('Double amounts'));
+    const lines = shownText().filter((text) => text === '6 cloves garlic, minced' || text === '2 onions');
+    expect(lines).toEqual(['2 onions', '6 cloves garlic, minced']);
+  });
+
+  it('keeps the circles while the check at the new scale loads', async () => {
+    const atTwo = deferred<Map<number, PantryCheck> | null>();
+    const checkRecipeAgainstPantry = jest.fn().mockResolvedValueOnce(checksAt(1)).mockReturnValueOnce(atTwo.promise);
+    await setup({ checkRecipeAgainstPantry });
+    await fireEvent.press(scaleButton('Double amounts'));
+    expect(pantryIcons().slice(-2)).toEqual(['check', 'close']);
+  });
+
+  it('ignores a check for an earlier scale that arrives late', async () => {
+    const atTwo = deferred<Map<number, PantryCheck> | null>();
+    const checkRecipeAgainstPantry = jest
+      .fn()
+      .mockResolvedValueOnce(checksAt(1))
+      .mockReturnValueOnce(atTwo.promise)
+      .mockResolvedValueOnce(checksAt(4));
+    await setup({ checkRecipeAgainstPantry });
+    await fireEvent.press(scaleButton('Double amounts'));
+    await fireEvent.press(scaleButton('Quadruple amounts'));
+
+    await act(async () => atTwo.resolve(checksAt(2)));
+
+    expect(pantryIcons()).not.toContain('minus');
+  });
+
+  it('opens a different recipe with its amounts as written', async () => {
+    const { showRecipe } = await setup();
+    await fireEvent.press(scaleButton('Double amounts'));
+    await showRecipe(8);
+    expect(selectedScale()).toEqual(['Amounts as written']);
+  });
+});
+
+describe('RecipeDetailScreen footer', () => {
+  const useIngredients = () => screen.getByRole('button', { name: 'Use Ingredients' });
+  const isDisabled = () => useIngredients().props.accessibilityState.disabled;
+  /** Garlic is on hand; the soy sauce is missing. */
+  const withGarlic = () => setup({ checkRecipeAgainstPantry: jest.fn().mockResolvedValue(gotGarlicNotSoy) });
+
+  it('offers Use Ingredients after Return to Pantry, as on the board', async () => {
+    await withGarlic();
+    const text = shownText();
+    expect(text.indexOf('Return to Pantry')).toBeLessThan(text.indexOf('Use Ingredients'));
+  });
+
+  it('outlines Return to Pantry and fills Use Ingredients', async () => {
+    await withGarlic();
+    expect([styleOf(returnToPantry()).backgroundColor, styleOf(useIngredients()).backgroundColor]).toEqual([
+      colors.surface,
+      colors.accent,
+    ]);
+  });
+
+  it('keeps the bookmark button in the same row', async () => {
+    await withGarlic();
+    expect(layoutBoxOf(useIngredients()).parent).toBe(layoutBoxOf(screen.getByRole('button', { name: 'Save Sloppy Joes' })).parent);
+  });
+
+  it('tells a screen reader what Use Ingredients does', async () => {
+    await withGarlic();
+    expect(useIngredients().props.accessibilityHint).toBe('Returns to the Pantry and takes these amounts out of it');
+  });
+
+  it('uses the ingredients at the scale shown', async () => {
+    const { onUseIngredients } = await withGarlic();
+    await fireEvent.press(screen.getByRole('button', { name: 'Double amounts' }));
+    await fireEvent.press(useIngredients());
+    expect(onUseIngredients).toHaveBeenCalledWith(7, 2);
+  });
+
+  it('can use the ingredients when the pantry has some of them', async () => {
+    await withGarlic();
+    expect(isDisabled()).toBe(false);
+  });
+
+  it('greys out Use Ingredients when there is no pantry to take from', async () => {
+    await setup();
+    expect(isDisabled()).toBe(true);
+  });
+
+  it('greys out Use Ingredients when the pantry has none of the ingredients', async () => {
+    const nothing = new Map<number, PantryCheck>([[1, { status: 'missing' }], [2, { status: 'missing' }]]);
+    await setup({ checkRecipeAgainstPantry: jest.fn().mockResolvedValue(nothing) });
+    expect(isDisabled()).toBe(true);
+  });
+
+  it('greys out Use Ingredients while the recipe loads', async () => {
+    await setup({ getRecipeDetail: jest.fn(() => new Promise(() => {})) });
+    expect(isDisabled()).toBe(true);
   });
 });

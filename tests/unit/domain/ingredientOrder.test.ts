@@ -35,6 +35,12 @@ describe('orderIngredientLines', () => {
       expect(names(orderIngredientLines(lines, new Set(), checks))).toEqual(['banana', 'apple']);
     });
 
+    it('puts a swap that runs short with the lines you have too little of, after a swap', () => {
+      const short: PantryCheck = { ...SWAP, status: 'swapShort', have: NOT_ENOUGH.have, short: NOT_ENOUGH.short };
+      const { lines, checks } = linesWith(['apple', MISSING], ['banana', short], ['cherry', NOT_ENOUGH], ['date', SWAP]);
+      expect(names(orderIngredientLines(lines, new Set(), checks))).toEqual(['date', 'banana', 'cherry', 'apple']);
+    });
+
     it('puts a line you have too little of before a missing one', () => {
       const { lines, checks } = linesWith(['apple', MISSING], ['banana', NOT_ENOUGH]);
       expect(names(orderIngredientLines(lines, new Set(), checks))).toEqual(['banana', 'apple']);

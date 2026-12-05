@@ -1,7 +1,7 @@
 import React from 'react';
 import { Platform } from 'react-native';
 import { act, render } from '@testing-library/react-native';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import type { RecipeServices } from '../../../src/createRecipeServices';
 import { DockVisibilityProvider } from '../../../src/ui/DockVisibilityContext';
 import { RecipeServicesProvider } from '../../../src/ui/RecipeServicesContext';
@@ -10,7 +10,7 @@ import IndexRoute from '../../../app/(tabs)/index';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { lastProps } from '../../support/recordProps';
 
-jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
+jest.mock('expo-router', () => ({ router: { push: jest.fn(), setParams: jest.fn() }, useLocalSearchParams: jest.fn(() => ({})) }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: jest.fn() }));
 jest.mock('../../../src/ui/screens/PantryScreen', () => {
   const { recordProps } = jest.requireActual('../../support/recordProps');
@@ -23,6 +23,8 @@ const services = {
   getPantryCatalog: jest.fn().mockResolvedValue({ units: {}, seasoningGroups: [] }),
   loadSavedPantry: jest.fn().mockResolvedValue({ pantry: [], seasoningsOn: [], changes: [] }),
   savePantry: jest.fn().mockResolvedValue(undefined),
+  // Never replies, so a test about a request's wiring doesn't change the pantry after it ends.
+  deductRecipeFromPantry: jest.fn(() => new Promise(() => {})),
 } as unknown as RecipeServices;
 
 const onSheetShownChange = jest.fn();
@@ -81,5 +83,26 @@ describe('index route', () => {
     await renderRoute();
     await act(async () => screenProps().onSheetShownChange?.(true));
     expect(onSheetShownChange).toHaveBeenLastCalledWith(true);
+  });
+});
+
+describe('index route and "Use Ingredients"', () => {
+  it('passes the request in its params to the screen', async () => {
+    jest.mocked(useLocalSearchParams).mockReturnValue({ useRecipe: '7', useScale: '2', useKey: '1' });
+    await renderRoute();
+    expect(screenProps().useRequest).toEqual({ recipeId: 7, scale: 2, key: '1' });
+  });
+
+  it('passes no request when its params hold none', async () => {
+    jest.mocked(useLocalSearchParams).mockReturnValue({});
+    await renderRoute();
+    expect(screenProps().useRequest).toBeNull();
+  });
+
+  it('clears the request from its params once the screen has used it', async () => {
+    jest.mocked(useLocalSearchParams).mockReturnValue({});
+    await renderRoute();
+    await act(async () => screenProps().onUseRequestHandled?.());
+    expect(router.setParams).toHaveBeenCalledWith({ useRecipe: undefined, useScale: undefined, useKey: undefined });
   });
 });
