@@ -1,0 +1,3 @@
+# Recipes whose photo is wrong (found by looking at out/contact-sheet.html).
+# One recipe id per line; a note may follow a #. resize.ts leaves these recipes out,
+# so they keep the tinted tile in the app. Run resize.ts again after editing this file.
