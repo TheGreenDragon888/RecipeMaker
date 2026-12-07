@@ -13,9 +13,10 @@ const count = (table: string, where = '1') =>
 afterAll(() => bundled.close());
 
 describe('bundled version 4', () => {
+  // Version 5 (recipe photos, see recipeDataImportV5.test.ts) changes no version-4 table, so the checks below still hold.
   it('matches the version the app expects', () => {
-    expect(RECIPE_DATA_VERSION).toBe(4);
-    expect(bundled.prepare('PRAGMA user_version').get()).toEqual({ user_version: 4 });
+    expect(RECIPE_DATA_VERSION).toBe(5);
+    expect(bundled.prepare('PRAGMA user_version').get()).toEqual({ user_version: 5 });
   });
 
   it('retains the original 594 recipes', () => {

@@ -22,7 +22,7 @@ describe('bundled recipes.db contents', () => {
   it('has 593 distinct ingredients', () =>
     expect(count('SELECT COUNT(DISTINCT ingredient) AS c FROM recipe_ingredients')).toBe(593));
   it('has 1224 aliases', () => expect(count('SELECT COUNT(*) AS c FROM ingredient_aliases')).toBe(1224));
-  it('is data version 4', () => expect(raw.prepare('PRAGMA user_version').get()).toEqual({ user_version: 4 }));
+  it('is data version 5', () => expect(raw.prepare('PRAGMA user_version').get()).toEqual({ user_version: 5 }));
   it('has no foreign key violations', () => expect(raw.prepare('PRAGMA foreign_key_check').all()).toEqual([]));
 });
 
