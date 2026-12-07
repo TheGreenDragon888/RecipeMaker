@@ -1,5 +1,15 @@
 // BUSINESS LAYER: domain models for recipes. Plain TypeScript, no framework or storage imports.
 
+/** A photo of the dish from the recipe's own site, loaded from the web when shown. */
+export type RecipePhoto = {
+  /** The square card thumbnail. */
+  thumbUrl: string;
+  /** The wide Recipe detail banner; null when the photo is only big enough for the card. */
+  bannerUrl: string | null;
+  /** ThumbHash (base64): a blurred stand-in to show while the photo loads. */
+  thumbhash: string;
+};
+
 export type RecipeSummary = {
   id: number;
   name: string;
@@ -7,6 +17,8 @@ export type RecipeSummary = {
   activeTimeMinutes: number;
   servingsMin: number;
   servingsMax: number;
+  /** Missing when the recipe has no photo, or when the app has no image host to load photos from. */
+  photo?: RecipePhoto;
 };
 
 export type Recipe = RecipeSummary & {

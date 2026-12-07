@@ -1,6 +1,7 @@
 // DATA ACCESS LAYER: row shapes stored in recipes.db and their mapping to domain models.
 import type { PantryTracking } from '../domain/pantryCatalog';
 import type { IngredientUsage, Recipe, RecipeIngredient, RecipeSummary } from '../domain/recipe';
+import { toRecipePhoto, type RecipePhotoRow } from './recipePhotos';
 
 type SqlBool = 0 | 1;
 
@@ -11,7 +12,7 @@ export type RecipeSummaryRow = {
   active_time_minutes: number;
   servings_min: number;
   servings_max: number;
-};
+} & Partial<RecipePhotoRow>;
 
 export type RecipeRow = RecipeSummaryRow & {
   source_site: string;
@@ -47,17 +48,22 @@ export function parseSteps(steps: string): string[] {
   return steps.split(' | ').map((s) => s.replace(/^\d+\.\s*/, ''));
 }
 
-export const toRecipeSummary = (row: RecipeSummaryRow): RecipeSummary => ({
-  id: row.recipe_id,
-  name: row.recipe_name,
-  totalTimeMinutes: row.total_time_minutes,
-  activeTimeMinutes: row.active_time_minutes,
-  servingsMin: row.servings_min,
-  servingsMax: row.servings_max,
-});
+/** imageBaseUrl is the image host's address; without one (null) no recipe gets a photo. */
+export const toRecipeSummary = (row: RecipeSummaryRow, imageBaseUrl: string | null = null): RecipeSummary => {
+  const photo = toRecipePhoto({ thumb_key: row.thumb_key ?? null, banner_key: row.banner_key ?? null, blur: row.blur ?? null }, imageBaseUrl);
+  return {
+    id: row.recipe_id,
+    name: row.recipe_name,
+    totalTimeMinutes: row.total_time_minutes,
+    activeTimeMinutes: row.active_time_minutes,
+    servingsMin: row.servings_min,
+    servingsMax: row.servings_max,
+    ...(photo ? { photo } : {}),
+  };
+};
 
-export const toRecipe = (row: RecipeRow): Recipe => ({
-  ...toRecipeSummary(row),
+export const toRecipe = (row: RecipeRow, imageBaseUrl: string | null = null): Recipe => ({
+  ...toRecipeSummary(row, imageBaseUrl),
   sourceSite: row.source_site,
   sourceUrl: row.source_url,
   totalTimeIsEstimated: row.total_time_is_estimated === 1,
