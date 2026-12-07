@@ -27,4 +27,16 @@ describe('listAllRecipes', () => {
     const repo = new InMemoryRecipeRepository([]);
     expect(await listAllRecipes(repo)).toEqual([]);
   });
+
+  it("keeps each recipe's photo (the cards show it)", async () => {
+    const photo = { thumbUrl: 'https://images.example.com/1-thumb.webp', bannerUrl: null, thumbhash: 'abc' };
+    const repo = new InMemoryRecipeRepository([{ id: 1, name: 'Tacos', photo }, { id: 2, name: 'Chili' }]);
+    const [, tacos] = await listAllRecipes(repo);
+    expect(tacos.photo).toEqual(photo);
+  });
+
+  it('gives a recipe without a photo none', async () => {
+    const repo = new InMemoryRecipeRepository([{ id: 2, name: 'Chili' }]);
+    expect((await listAllRecipes(repo))[0]).not.toHaveProperty('photo');
+  });
 });

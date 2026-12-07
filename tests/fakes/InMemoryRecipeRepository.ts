@@ -46,6 +46,8 @@ const toSummary = (r: Recipe): RecipeSummary => ({
   activeTimeMinutes: r.activeTimeMinutes,
   servingsMin: r.servingsMin,
   servingsMax: r.servingsMax,
+  // As SqliteRecipeRepository does: a recipe without a photo has no `photo` key at all.
+  ...(r.photo ? { photo: r.photo } : {}),
 });
 
 /** Test double for RecipeRepository. Aliases map lowercase alias -> canonical name; tracking rows stand in for the ingredients table. */

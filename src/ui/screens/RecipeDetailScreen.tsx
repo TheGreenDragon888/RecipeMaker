@@ -3,9 +3,10 @@
 // buttons beside the Ingredients heading (1/4× to 4×) multiply the amounts, servings, yield and step amounts, and
 // the pantry is checked again at that scale; every recipe opens at 1×. The footer has the board's bookmark button,
 // "Return to Pantry" (outlined) and "Use Ingredients", which goes back to the Pantry to take the recipe's amounts
-// (at the scale shown) out of it; it's greyed out when the pantry has nothing the recipe would take. The mockup's banner is drawn as a tinted
-// placeholder with an icon, since there are no photos. Its status pill is left out: no data or service rule
-// backs it yet.
+// (at the scale shown) out of it; it's greyed out when the pantry has nothing the recipe would take. The banner shows
+// the recipe's large photo with a credit naming its site; a recipe with no photo, or one only big enough for a card
+// (no bannerUrl), keeps the tinted banner with an icon, and so does a photo that can't load. The board's status pill
+// on the banner is left out: no data or service rule backs it yet.
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { RecipeServices } from '../../createRecipeServices';
@@ -13,7 +14,7 @@ import { RecipeNotFoundError } from '../../domain/errors';
 import { orderIngredientLines } from '../../domain/ingredientOrder';
 import type { PantryCheck } from '../../domain/pantryCheck';
 import { hasPantryItemsToUse } from '../../domain/pantryDeduct';
-import type { RecipeSummary } from '../../domain/recipe';
+import type { Recipe, RecipeSummary } from '../../domain/recipe';
 import { scaleIngredientsBy, scaleServings, scaleYield } from '../../domain/scaleIngredients';
 import type { RecipeDetail } from '../../services/getRecipeDetail';
 import { BackButton } from '../components/BackButton';
@@ -24,6 +25,7 @@ import { NoticeBar } from '../components/NoticeBar';
 import { PantryCheckLegend } from '../components/PantryCheckLegend';
 import { PrimaryButton } from '../components/PrimaryButton';
 import { RecipeCard } from '../components/RecipeCard';
+import { RecipeImage } from '../components/RecipeImage';
 import { ScaleButtons } from '../components/ScaleButtons';
 import { SourceCard } from '../components/SourceCard';
 import { StateMessage } from '../components/StateMessage';
@@ -33,12 +35,13 @@ import { legendMarks } from '../format/pantryCheck';
 import { scaledStepSegments } from '../format/stepText';
 import {
   formatIngredientGroupHeading,
+  formatPhotoCredit,
   formatServes,
   formatTimes,
   formatYield,
   groupIngredientsByComponent,
 } from '../format/recipeInfo';
-import { colors, fonts, fontSize, spacing } from '../theme';
+import { colors, fonts, fontSize, radii, spacing } from '../theme';
 import { useRecipeBookmarks } from '../useRecipeBookmarks';
 import { useRecipeReadiness } from '../useRecipeReadiness';
 
@@ -142,10 +145,15 @@ export function RecipeDetailScreen({
     }
   }
 
-  /** The mockup's photo banner, with the back button on it. */
-  const banner = (
+  /** The mockup's photo banner, with the back button on it: the recipe's photo once it has loaded, if it has a large one. */
+  const bannerFor = (recipe?: Recipe) => (
     <View style={styles.banner}>
       <Icon name="utensils" size={64} color={colors.blue} strokeWidth={1.4} />
+      {recipe?.photo?.bannerUrl ? (
+        <RecipeImage uri={recipe.photo.bannerUrl} thumbhash={recipe.photo.thumbhash}>
+          <Text style={styles.photoCredit}>{formatPhotoCredit(recipe)}</Text>
+        </RecipeImage>
+      ) : null}
       <View style={styles.bannerBack}>
         <BackButton label="Back to recipes" onPress={onBack} overBanner />
       </View>
@@ -158,7 +166,7 @@ export function RecipeDetailScreen({
     const seasoningNames = new Set(seasonings);
     return (
       <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
-        {banner}
+        {bannerFor(recipe)}
         <View style={styles.content}>
           <Text style={styles.title}>{recipe.name}</Text>
           <View style={styles.meta}>
@@ -235,7 +243,7 @@ export function RecipeDetailScreen({
   return (
     <View style={styles.screen}>
       {/* Once the recipe is shown, the banner scrolls with it; until then it stays at the top. */}
-      {load.status === 'done' ? null : banner}
+      {load.status === 'done' ? null : bannerFor()}
 
       {load.status === 'loading' ? (
         <View style={styles.loading}>
@@ -286,6 +294,20 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   banner: { height: 200, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.blueSoft },
   bannerBack: { position: 'absolute', top: 18, left: 18 },
+  // On the photo's bottom right corner, on the back button's see-through fill so it reads over any photo.
+  photoCredit: {
+    position: 'absolute',
+    right: spacing.sm,
+    bottom: spacing.sm,
+    paddingVertical: spacing.xxs,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radii.pill,
+    overflow: 'hidden',
+    backgroundColor: colors.surfaceTranslucent,
+    fontFamily: fonts.semibold,
+    fontSize: fontSize.caption,
+    color: colors.textSecondary,
+  },
   loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   scroll: { flex: 1 },
   scrollContent: { paddingBottom: spacing.xxxl },

@@ -1,6 +1,7 @@
 import {
   formatDuration,
   formatIngredientGroupHeading,
+  formatPhotoCredit,
   formatServes,
   formatServings,
   formatSourceDomain,
@@ -94,6 +95,21 @@ describe('formatSourceName', () => {
       sourceUrl: 'https://www.sallysbakingaddiction.com/quick-healthy-dinner/',
     });
     expect(formatSourceName(recipe)).toBe('sallysbakingaddiction.com');
+  });
+});
+
+describe('formatPhotoCredit', () => {
+  it('credits the site the photo came from', () => {
+    expect(formatPhotoCredit(makeRecipe({ id: 1, sourceSite: 'Budget Bytes' }))).toBe('Photo: Budget Bytes');
+  });
+
+  it('names the domain for external sources, as the Source card does', () => {
+    const recipe = makeRecipe({
+      id: 1,
+      sourceSite: "External (linked from Carrie's Experimental Kitchen)",
+      sourceUrl: 'https://www.sallysbakingaddiction.com/quick-healthy-dinner/',
+    });
+    expect(formatPhotoCredit(recipe)).toBe('Photo: sallysbakingaddiction.com');
   });
 });
 

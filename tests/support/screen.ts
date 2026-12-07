@@ -162,3 +162,19 @@ export function shownIcons(inside?: TestInstance): string[] {
     .queryAll((node) => typeof node.props.testID === 'string' && node.props.testID.startsWith('icon-'))
     .map((node) => String(node.props.testID).slice('icon-'.length));
 }
+
+/** A recipe photo on screen (RecipeImage), as expo-image's native view received it. */
+export type ShownPhoto = {
+  /** The photo's address. */
+  uri: string;
+  /** The blurred stand-in: expo-image writes a ThumbHash as `thumbhash:/<hash>`, each slash as an escaped backslash (`%5C`). */
+  placeholder: string;
+  element: TestInstance;
+};
+
+/** The recipe photos on screen, or inside one element, in order (see RecipeImage's testID). */
+export function shownPhotos(inside?: TestInstance): ShownPhoto[] {
+  return (inside ?? screen.container)
+    .queryAll((node) => typeof node.type === 'string' && node.props.testID === 'recipe-photo')
+    .map((element) => ({ uri: element.props.source[0].uri, placeholder: element.props.placeholder[0].uri, element }));
+}

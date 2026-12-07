@@ -13,6 +13,7 @@ import {
   shownIcons,
   shownText,
   scaleWhilePressed,
+  shownPhotos,
   styleOf,
 } from '../../support/screen';
 import { pressedScale } from '../../../src/ui/motion/pressFeedback';
@@ -26,6 +27,13 @@ const recipe: RecipeSummary = {
   servingsMax: 4,
 };
 const onHand = { haveCount: 3, neededCount: 5 };
+
+/** The 76 px square at the card's left: a tint with an icon, under the recipe's photo when it has one. */
+function tile() {
+  let node = iconDrawing('utensils');
+  while (styleOf(node).width !== 76) node = node.parent!;
+  return node;
+}
 
 describe('RecipeCard', () => {
   it('shows the recipe name', async () => {
@@ -80,12 +88,6 @@ describe('RecipeCard readiness', () => {
   };
   const show = (readiness: RecipeReadiness | null, shownOnHand?: typeof onHand) =>
     render(<RecipeCard recipe={recipe} readiness={readiness} onHand={shownOnHand} onPress={() => {}} />);
-  /** The 76 px square around the card's icon. */
-  const tile = () => {
-    let node = iconDrawing('utensils');
-    while (styleOf(node).width !== 76) node = node.parent!;
-    return node;
-  };
 
   it('shows the status pill', async () => {
     await show(almost);
@@ -186,5 +188,50 @@ describe('RecipeCard press feedback', () => {
   it('shrinks the card while a finger is on it', async () => {
     await render(<RecipeCard recipe={recipe} onPress={() => {}} />);
     expect(await scaleWhilePressed(screen.getByRole('button'))).toBeCloseTo(pressedScale('card', false), 3);
+  });
+});
+
+describe('RecipeCard photo', () => {
+  const photo = {
+    thumbUrl: 'https://images.example.com/recipes/7-thumb-0123456789.webp',
+    bannerUrl: 'https://images.example.com/recipes/7-banner-9876543210.webp',
+    thumbhash: 'lDkGJYRuuqkDVXhzbWR5ek9DwkMF',
+  };
+  const withPhoto: RecipeSummary = { ...recipe, photo };
+
+  it("shows the recipe's small photo in the tile", async () => {
+    await render(<RecipeCard recipe={withPhoto} onPress={() => {}} />);
+    expect(shownPhotos(tile()).map(({ uri }) => uri)).toEqual([photo.thumbUrl]);
+  });
+
+  it("shows the photo's blurred stand-in while it loads", async () => {
+    await render(<RecipeCard recipe={withPhoto} onPress={() => {}} />);
+    expect(shownPhotos()[0].placeholder).toBe(`thumbhash:/${photo.thumbhash}`);
+  });
+
+  it('keeps the tinted tile for a recipe with no photo', async () => {
+    await render(<RecipeCard recipe={recipe} onPress={() => {}} />);
+    expect([shownPhotos(), shownIcons()]).toEqual([[], ['utensils', 'clock']]);
+  });
+
+  it("clips the photo to the tile's rounded corners", async () => {
+    await render(<RecipeCard recipe={withPhoto} onPress={() => {}} />);
+    expect(styleOf(tile()).overflow).toBe('hidden');
+  });
+
+  it('goes back to the tinted tile when the photo cannot load', async () => {
+    await render(<RecipeCard recipe={withPhoto} onPress={() => {}} />);
+    await fireEvent(shownPhotos()[0].element, 'error', { nativeEvent: { error: 'offline' } });
+    expect([shownPhotos(), shownIcons()]).toEqual([[], ['utensils', 'clock']]);
+  });
+
+  it('keeps the photo inside the card, so tapping it opens the recipe', async () => {
+    await render(<RecipeCard recipe={withPhoto} onPress={() => {}} />);
+    expect(recipeCards()[0]).toContainElement(shownPhotos()[0].element);
+  });
+
+  it('reads the same to screen readers as a card without a photo', async () => {
+    await render(<RecipeCard recipe={withPhoto} onPress={() => {}} />);
+    expect(shownText()).toEqual(['Beef Tacos', '1 hr 15 min']);
   });
 });

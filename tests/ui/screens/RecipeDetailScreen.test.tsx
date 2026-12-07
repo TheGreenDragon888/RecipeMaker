@@ -10,7 +10,16 @@ import { formatIngredientLine } from '../../../src/ui/format/ingredientLine';
 import { RecipeDetailScreen } from '../../../src/ui/screens/RecipeDetailScreen';
 import { makeIngredient, makeRecipe } from '../../fakes/InMemoryRecipeRepository';
 import { colors, fonts } from '../../../src/ui/theme';
-import { isLoading, layoutBoxOf, recipeCardNames, recipeCards, shownIcons, shownText, styleOf } from '../../support/screen';
+import {
+  isLoading,
+  layoutBoxOf,
+  recipeCardNames,
+  recipeCards,
+  shownIcons,
+  shownPhotos,
+  shownText,
+  styleOf,
+} from '../../support/screen';
 
 const sloppyJoes = makeRecipe({
   id: 7,
@@ -108,6 +117,60 @@ async function setup({
     showRecipe,
   };
 }
+
+describe('RecipeDetailScreen photo', () => {
+  const photo = {
+    thumbUrl: 'https://images.example.com/recipes/7-thumb-0123456789.webp',
+    bannerUrl: 'https://images.example.com/recipes/7-banner-9876543210.webp',
+    thumbhash: 'lDkGJYRuuqkDVXhzbWR5ek9DwkMF',
+  };
+  const showWith = (recipePhoto: typeof photo | { thumbUrl: string; bannerUrl: null; thumbhash: string }) =>
+    setup({ getRecipeDetail: jest.fn().mockResolvedValue({ ...detail, recipe: { ...sloppyJoes, photo: recipePhoto } }) });
+  const credit = 'Photo: Budget Bytes';
+  const failToLoad = async () => fireEvent(shownPhotos()[0].element, 'error', { nativeEvent: { error: 'offline' } });
+
+  it("shows the recipe's large photo on the banner", async () => {
+    await showWith(photo);
+    expect(shownPhotos().map(({ uri }) => uri)).toEqual([photo.bannerUrl]);
+  });
+
+  it("shows the photo's blurred stand-in while it loads", async () => {
+    await showWith(photo);
+    expect(shownPhotos()[0].placeholder).toBe(`thumbhash:/${photo.thumbhash}`);
+  });
+
+  it('credits the site the photo came from', async () => {
+    await showWith(photo);
+    expect(shownText()).toContain(credit);
+  });
+
+  it('keeps the back button over the photo, where it can be tapped', async () => {
+    await showWith(photo);
+    const drawn = screen.container.queryAll((node) => typeof node.type === 'string');
+    expect(drawn.indexOf(shownPhotos()[0].element)).toBeLessThan(drawn.indexOf(backButton()));
+  });
+
+  it('keeps the tinted banner for a recipe whose photo is only big enough for its card', async () => {
+    await showWith({ ...photo, bannerUrl: null });
+    expect([shownPhotos(), shownText().includes(credit), shownIcons()[0]]).toEqual([[], false, 'utensils']);
+  });
+
+  it('keeps the tinted banner for a recipe with no photo', async () => {
+    await setup();
+    expect([shownPhotos(), shownIcons()[0]]).toEqual([[], 'utensils']);
+  });
+
+  it('goes back to the tinted banner, without the credit, when the photo cannot load', async () => {
+    await showWith(photo);
+    await failToLoad();
+    expect([shownPhotos(), shownText().includes(credit), shownIcons()[0]]).toEqual([[], false, 'utensils']);
+  });
+
+  it('shows the small photos of similar recipes on their cards', async () => {
+    await setup({ getSimilarRecipes: jest.fn().mockResolvedValue([{ ...otherSloppyJoes, photo: { ...photo, bannerUrl: null } }]) });
+    expect(shownPhotos(recipeCards()[0]).map(({ uri }) => uri)).toEqual([photo.thumbUrl]);
+  });
+});
 
 describe('RecipeDetailScreen bookmark button', () => {
   const save = () => screen.getByRole('button', { name: 'Save Sloppy Joes' });

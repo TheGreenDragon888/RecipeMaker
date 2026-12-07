@@ -1,5 +1,6 @@
 // PRESENTATION LAYER: one recipe in a list (Recipes, Results, Bookmarks, Similar recipes), as drawn on the board: a
-// tinted tile, the status pill, title, note and time. Without readiness (no pantry, or not checked yet) the tile is
+// tile, the status pill, title, note and time. The tile shows the recipe's small photo when it has one, over a tint;
+// without a photo, or while it can't load, the tint (with an icon) shows instead. Without readiness (no pantry, or not checked yet) the tile is
 // neutral and only the title, any on-hand count and the time show. Tapping it opens the recipe; where the screen gives
 // it one, a bookmark button sits in its top corner. The button is beside the card's Pressable, not inside it, so a tap
 // on it doesn't open the recipe and screen readers reach the two separately.
@@ -15,6 +16,7 @@ import { BookmarkButton } from './BookmarkButton';
 import { PressableScale } from './PressableScale';
 import { colors, fonts, fontSize, radii, shadows, spacing } from '../theme';
 import { Icon } from './Icon';
+import { RecipeImage } from './RecipeImage';
 
 type Props = {
   recipe: RecipeSummary;
@@ -62,6 +64,7 @@ const Card = memo(function Card({ recipe, readiness, onHand, onPress, besideBook
     >
       <View style={[styles.tile, { backgroundColor: bg }]}>
         <Icon name="utensils" size={30} color={fg} strokeWidth={1.6} />
+        {recipe.photo ? <RecipeImage uri={recipe.photo.thumbUrl} thumbhash={recipe.photo.thumbhash} /> : null}
       </View>
       <View style={styles.body}>
         {readiness ? (
@@ -107,7 +110,8 @@ const styles = StyleSheet.create({
     ...shadows.card,
   },
   pressed: { opacity: 0.85 },
-  tile: { width: 76, height: 76, alignItems: 'center', justifyContent: 'center', borderRadius: radii.md },
+  // overflow hidden clips the photo to the rounded corners.
+  tile: { width: 76, height: 76, alignItems: 'center', justifyContent: 'center', borderRadius: radii.md, overflow: 'hidden' },
   body: { flex: 1, minWidth: 0 },
   pill: {
     alignSelf: 'flex-start',
