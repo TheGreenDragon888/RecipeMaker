@@ -4,7 +4,7 @@
 import React from 'react';
 import { StyleSheet, Text, type StyleProp, type ViewStyle } from 'react-native';
 import { PressableScale } from './PressableScale';
-import { colors, fonts, fontSize, radii, spacing } from '../theme';
+import { colors, fonts, fontSize, outlineWidth, radii, spacing } from '../theme';
 import { Icon } from './Icon';
 
 type Props = {
@@ -70,7 +70,7 @@ const styles = StyleSheet.create({
     borderRadius: radii.lg,
     backgroundColor: colors.accent,
   },
-  outlined: { borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.surface },
+  outlined: { borderWidth: outlineWidth, borderColor: colors.border, backgroundColor: colors.surface },
   // The board's footer buttons: as tall as the 52 px bookmark button, with 8 px at the sides.
   compact: { minHeight: 52, paddingVertical: spacing.sm, paddingHorizontal: spacing.sm },
   pressed: { opacity: 0.85 },

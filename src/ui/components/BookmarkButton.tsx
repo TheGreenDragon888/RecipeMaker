@@ -1,9 +1,10 @@
 // PRESENTATION LAYER: the bookmark icon that saves a recipe or removes it: filled while saved. On a card it is a
-// plain 44 px touch target; in a footer it is the board's outlined 52 px button.
+// plain 44 px touch target; in a footer it is the board's outlined 52 px button, with the same outline as "Return to
+// Pantry" beside it (the board's is thinner; the student asked for them to match).
 import React from 'react';
 import { StyleSheet } from 'react-native';
 import { formatBookmarkLabel } from '../format/bookmarks';
-import { colors, radii } from '../theme';
+import { colors, outlineWidth, radii } from '../theme';
 import { Icon } from './Icon';
 import { PressableScale } from './PressableScale';
 
@@ -37,7 +38,7 @@ const styles = StyleSheet.create({
   footer: {
     width: 52,
     height: 52,
-    borderWidth: 1,
+    borderWidth: outlineWidth,
     borderColor: colors.border,
     borderRadius: radii.lg,
     backgroundColor: colors.surface,

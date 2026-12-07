@@ -87,6 +87,9 @@ export const radii = {
   tile: 13,
 } as const;
 
+/** The outline of an outlined button ("Return to Pantry" and the bookmark beside it), so the footer's outlines match. */
+export const outlineWidth = 1.5;
+
 /** The floating bottom dock's size and place, in px. */
 export const dock = {
   /** Gap between the dock and the bottom of the screen on the board (no home indicator); see platform/dockLayout. */

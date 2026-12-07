@@ -48,8 +48,14 @@ describe('BookmarkButton', () => {
 
   it("is the board's 52 px outlined button in a footer", async () => {
     await render(<BookmarkButton recipeName="Chili" saved={false} onPress={jest.fn()} variant="footer" />);
-    const { width, height, borderWidth, borderColor } = styleOf(button());
-    expect({ width, height, borderWidth, borderColor }).toEqual({ width: 52, height: 52, borderWidth: 1, borderColor: colors.border });
+    const { width, height, borderColor } = styleOf(button());
+    expect({ width, height, borderColor }).toEqual({ width: 52, height: 52, borderColor: colors.border });
+  });
+
+  // The student asked for the footer's two outlines to match (the board's bookmark had 1 px).
+  it('has the same 1.5 px outline as "Return to Pantry" beside it in the footer', async () => {
+    await render(<BookmarkButton recipeName="Chili" saved={false} onPress={jest.fn()} variant="footer" />);
+    expect(styleOf(button()).borderWidth).toBe(1.5);
   });
 
   it('shrinks while a finger is on it', async () => {
