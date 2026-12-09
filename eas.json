@@ -1,0 +1,26 @@
+{
+  "cli": {
+    "version": ">= 28.0.0",
+    "appVersionSource": "remote"
+  },
+  "build": {
+    "preview": {
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_RECIPE_IMAGE_BASE_URL": "https://thegreendragon888.github.io/recipemaker-photos"
+      }
+    },
+    "production": {
+      "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_RECIPE_IMAGE_BASE_URL": "https://thegreendragon888.github.io/recipemaker-photos"
+      }
+    }
+  },
+  "submit": {
+    "production": {}
+  }
+}
