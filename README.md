@@ -58,7 +58,7 @@ Source-data issues to review: recipe 1310 files canned lentils under `lentil`, a
 - `tests/app/`: the route files, with `expo-router` mocked
 
 ## Software Features
-* [ ] Search for recipes by a single ingredient, with alias-aware matching and a partial-match fallback
+* [X] Search for recipes by a single ingredient, with alias-aware matching and a partial-match fallback
 * [x] "What can I make?": enter your pantry and see recipes ranked most ready first, by the share of ingredients you have and then the fewest to buy (common staples such as salt, pepper and oil are never counted as missing)
 * [x] Filter recipes by hands-on cooking time, number of people and Meal Prep
 * [x] Ingredient autocomplete while typing
