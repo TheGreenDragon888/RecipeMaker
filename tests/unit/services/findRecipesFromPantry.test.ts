@@ -66,13 +66,21 @@ describe('findRecipesFromPantry', () => {
     expect(await findRecipesFromPantry(repo, [])).toEqual([]);
   });
 
-  it('ranks recipes with more matching ingredients first, even if more are missing', async () => {
+  it('ranks a larger share of ingredients on hand first, even with fewer matches', async () => {
     const repo = new InMemoryRecipeRepository([
       { id: 1, name: 'Zebra', ingredients: [{ ingredient: 'egg' }, { ingredient: 'milk' }, { ingredient: 'x' }] },
       { id: 2, name: 'Alpha', ingredients: [{ ingredient: 'egg' }] },
       { id: 3, name: 'Beta', ingredients: [{ ingredient: 'egg' }, { ingredient: 'milk' }, { ingredient: 'y' }] },
     ]);
-    expect(names(await findRecipesFromPantry(repo, ['egg', 'milk']))).toEqual(['Beta', 'Zebra', 'Alpha']);
+    expect(names(await findRecipesFromPantry(repo, ['egg', 'milk']))).toEqual(['Alpha', 'Beta', 'Zebra']);
+  });
+
+  it('puts the recipe with fewer to buy first when the shares on hand are equal', async () => {
+    const repo = new InMemoryRecipeRepository([
+      { id: 1, name: 'Big Bake', ingredients: [{ ingredient: 'egg' }, { ingredient: 'milk' }, { ingredient: 'x' }, { ingredient: 'y' }] },
+      { id: 2, name: 'Small Bite', ingredients: [{ ingredient: 'egg' }, { ingredient: 'z' }] },
+    ]);
+    expect(names(await findRecipesFromPantry(repo, ['egg', 'milk']))).toEqual(['Small Bite', 'Big Bake']);
   });
 
   it('breaks ties on matching ingredient count and matched fraction alphabetically', async () => {
@@ -100,7 +108,7 @@ describe('findRecipesFromPantry', () => {
     expect(names(await findRecipesFromPantry(repo, ['egg']))).toEqual(['Quick A', 'Quick B', 'Slow']);
   });
 
-  it('ranks by most matching ingredients first, then alphabetically', async () => {
+  it('ranks by the share of ingredients on hand, then alphabetically', async () => {
     const repo = new InMemoryRecipeRepository([
       { id: 1, name: 'Zebra', ingredients: [{ ingredient: 'egg' }, { ingredient: 'milk' }, { ingredient: 'x' }] },
       { id: 2, name: 'Beta', ingredients: [{ ingredient: 'egg' }, { ingredient: 'y' }] },

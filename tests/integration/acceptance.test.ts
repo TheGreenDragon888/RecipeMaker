@@ -86,6 +86,17 @@ describe('acceptance checks', () => {
     expect(names(matches.slice(0, 2).map((m) => m.recipe))).toContain('Pasta Carbonara for One');
   });
 
+  it('a 12-item pantry puts the recipes it fully covers first, most of the pantry used first', async () => {
+    const pantry = ['chicken breast', 'rice', 'onion', 'garlic', 'egg', 'milk', 'butter', 'cheddar cheese', 'tomato', 'flour', 'carrot', 'soy sauce'];
+    const matches = await findRecipesFromPantry(repo, pantry);
+    expect(matches.slice(0, 4).map((m) => `${m.recipe.name} ${m.haveCount}/${m.neededCount}`)).toEqual([
+      'Satin Eggs 3/3',
+      'Basic Scrambled Eggs 2/2',
+      'Fluffy Microwave Egg in a Cup 2/2',
+      'Danish Puff Pork Chops 6/7',
+    ]);
+  });
+
   it('filtering to 15 active minutes for 4 people finds 546 recipes', async () => {
     expect(await filterRecipes(repo, { maxActiveMinutes: 15, people: 4 })).toHaveLength(546);
   });
