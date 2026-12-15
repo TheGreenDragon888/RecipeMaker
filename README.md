@@ -58,7 +58,7 @@ Source-data issues to review: recipe 1310 files canned lentils under `lentil`, a
 - `tests/app/`: the route files, with `expo-router` mocked
 
 ## Software Features
-* [x] Search for recipes by a single ingredient, with alias-aware matching and a partial-match fallback
+* [X] Search for recipes by a single ingredient, with alias-aware matching and a partial-match fallback
 * [x] "What can I make?": enter your pantry and see recipes ranked most ready first, by the share of ingredients you have and then the fewest to buy (common staples such as salt, pepper and oil are never counted as missing)
 * [x] Filter recipes by hands-on cooking time, number of people and Meal Prep
 * [x] Ingredient autocomplete while typing
@@ -74,26 +74,6 @@ Source-data issues to review: recipe 1310 files canned lentils under `lentil`, a
 * [x] Recipe photos
 
 *The app has a floating bottom dock on iOS and Android (a blur on iOS and Android 12+, a see-through bar on older Android) with three tabs: Pantry (enter ingredients with autocomplete, set amounts and units, and switch seasonings on in a pull-up tray), Recipes (every recipe, A to Z, with search and filters; search results show the most ready recipes first) and Bookmarks (saved recipes, with search and filters for how ready each is to cook from your pantry). Recipes and Bookmarks each show a handwritten splash line beside the title, picked each time the app starts. Recipe cards show the recipe's photo and its status everywhere: ready to cook, a swap available, or what you still need. The pantry and bookmarks are saved on the phone and come back the next time the app opens. Results (recipes ranked most ready first for your pantry, with the same filters and readiness chips) and Recipe detail (photo, ingredients, steps, scale buttons, the source, and similar recipes) open over the tabs, without the dock. Recipe detail marks each ingredient against your pantry (have it, not enough, a swap you have, or missing), lists them in that order, and its "Use Ingredients" button takes the recipe's amounts out of your pantry. Single-ingredient search is built and tested in the business layer, but no screen uses it yet. Estimated cost is not built yet.*
-
-## Team Communication
-
-We just text each other, and talk in class, bro.
-There's literally two of us, bro.
-
-## Team Responsibility
-
-|Responsibility                      |Team Member(s)              |
-|------------------------------------|----------------------------|
-|Conducting Meetings                 |Enoch Romero|
-|Maintaining Team Assignment List    |Enoch Romero|
-|Ensuring GitHub is Working          |Isaac Day|
-|Maintaining Documentation           |"Isaac Day"|
-|Create & Display Presentations      |"Isaac Day"|
-|Submit Team Assignments             |Isaac Day|
-
-## Reflections
-
-<!-- TODO: what went well, what was hard, and what you would do differently. -->
 
 ## Setting up dev environment
 
@@ -144,4 +124,25 @@ RecipeMaker is proprietary software; see [LICENSE](LICENSE). Nobody may use, cop
 
 The recipes and their photos come from third-party websites (Cookbooks.com, Taste of Home, Allrecipes, Budget Bytes and 38 others). They belong to their owners and aren't covered by this project's license. The app links each recipe to its source, and Recipe detail names the site a banner photo came from. The open-source packages and fonts the app uses stay under their own licenses.
 
-Hope you're having a great day! 😊
+## Reflections
+
+### What the team learned
+
+1. A three-tier architecture makes it easier to separate UI behavior, application rules, and database access.
+2. Automated tests help catch errors in recipe filtering, pantry matching, unit conversions, and scaling before they reach the app.
+3. Cross-platform mobile development requires testing interactions on both iOS and Android because navigation, keyboards, gestures, and bottom sheets can behave differently.
+4. Clear task ownership, documentation, and regular GitHub commits make it easier for a small team to coordinate work.
+
+### What can be improved
+
+1. We can break large features into smaller tasks with clearer acceptance criteria and earlier checkpoints.
+2. We can test complex UI flows on physical iOS and Android devices sooner instead of relying mainly on development-time checks.
+3. We can improve performance when searching, filtering, and ranking the large recipe collection.
+4. We can strengthen error handling and user feedback for database failures, missing recipe data, and unavailable recipe photos.
+
+### Future plans for this project
+
+1. Complete the planned Full Recipe, Cook Mode, and Mark as Cooked screens.
+2. Add more recipe metadata, including dietary restrictions and additional ingredient substitutions.
+3. Improve recipe photo coverage and loading performance with continued image optimization and caching.
+4. Add more end-to-end and visual tests for navigation, gestures, filters, pantry updates, and bookmark workflows.
