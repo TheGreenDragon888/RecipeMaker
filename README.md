@@ -47,7 +47,7 @@ RecipeMaker uses a **three-tier architecture**. Dependencies point downward only
 - `tests/app/`: the route files, with `expo-router` mocked
 
 ## Software Features
-* [ ] Search for recipes by a single ingredient, with alias-aware matching and a partial-match fallback
+* [x] Search for recipes by a single ingredient, with alias-aware matching and a partial-match fallback
 * [x] "What can I make?": enter your pantry and see recipes ranked by fewest missing ingredients (common staples such as salt, pepper and oil are never counted as missing)
 * [ ] Filter recipes by maximum hands-on time and number of people
 * [x] Ingredient autocomplete while typing
