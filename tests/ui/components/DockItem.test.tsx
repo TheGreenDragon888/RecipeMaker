@@ -2,7 +2,8 @@ import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { DockItem } from '../../../src/ui/components/DockItem';
 import { colors } from '../../../src/ui/theme';
-import { iconDrawing, shownIcons, shownText, styleOf } from '../../support/screen';
+import { fadedViews, fadesAsOnePicture, iconDrawing, pressIn, shownIcons, shownText, styleOf, scaleWhilePressed } from '../../support/screen';
+import { pressedScale } from '../../../src/ui/motion/pressFeedback';
 
 const tab = () => screen.getByRole('tab');
 
@@ -40,15 +41,33 @@ describe('DockItem', () => {
       expect(tab().props.accessibilityState).toEqual({ selected: true, disabled: false });
     });
 
-    it('sits on the accent-tinted pill', async () => {
+    // The dock draws one pill behind the current tab and slides it between tabs (see DockBar).
+    it('leaves the tinted pill to the dock', async () => {
       await render(<DockItem label="Pantry" icon="pantry" isFocused />);
-      expect(styleOf(tab()).backgroundColor).toBe(colors.accentTint);
+      expect(styleOf(tab()).backgroundColor).toBeUndefined();
     });
 
     it('draws its icon in the accent color', async () => {
       await render(<DockItem label="Pantry" icon="pantry" isFocused />);
       expect(iconDrawing('pantry').props.stroke).toBe(colors.accent);
     });
+  });
+
+  describe('with fillWhenSelected, as the Bookmarks tab has on the board', () => {
+    it('fills its icon as the current tab', async () => {
+      await render(<DockItem label="Bookmarks" icon="bookmark" isFocused fillWhenSelected />);
+      expect(iconDrawing('bookmark').props.fill).toBe(colors.accent);
+    });
+
+    it('leaves its icon an outline as another tab', async () => {
+      await render(<DockItem label="Bookmarks" icon="bookmark" fillWhenSelected />);
+      expect(iconDrawing('bookmark').props.fill).toBe('none');
+    });
+  });
+
+  it('leaves a current tab\'s icon an outline without fillWhenSelected', async () => {
+    await render(<DockItem label="Pantry" icon="pantry" isFocused />);
+    expect(iconDrawing('pantry').props.fill).toBe('none');
   });
 
   describe('as another tab', () => {
@@ -85,5 +104,25 @@ describe('DockItem', () => {
       await render(<DockItem label="Bookmarks" icon="bookmark" disabled />);
       expect(styleOf(tab()).opacity).toBe(0.5);
     });
+
+    it('fades as one picture', async () => {
+      await render(<DockItem label="Bookmarks" icon="bookmark" disabled />);
+      expect(fadedViews().map(fadesAsOnePicture)).toEqual([true]);
+    });
+  });
+
+  describe('while pressed', () => {
+    it('fades as one picture', async () => {
+      await render(<DockItem label="Pantry" icon="pantry" isFocused />);
+      await pressIn(tab());
+      expect(fadedViews().map(fadesAsOnePicture)).toEqual([true]);
+    });
+  });
+});
+
+describe('DockItem press feedback', () => {
+  it('shrinks the tab while a finger is on it', async () => {
+    await render(<DockItem label="Pantry" icon="pantry" />);
+    expect(await scaleWhilePressed(tab())).toBeCloseTo(pressedScale('button', false), 3);
   });
 });

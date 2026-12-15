@@ -46,6 +46,8 @@ const toSummary = (r: Recipe): RecipeSummary => ({
   activeTimeMinutes: r.activeTimeMinutes,
   servingsMin: r.servingsMin,
   servingsMax: r.servingsMax,
+  // As SqliteRecipeRepository does: a recipe without a photo has no `photo` key at all.
+  ...(r.photo ? { photo: r.photo } : {}),
 });
 
 /** Test double for RecipeRepository. Aliases map lowercase alias -> canonical name; tracking rows stand in for the ingredients table. */
@@ -58,6 +60,7 @@ export class InMemoryRecipeRepository implements RecipeRepository {
     recipes: FakeRecipe[] = [],
     aliases: Record<string, string> = {},
     private readonly tracking: PantryTracking[] = [],
+    private readonly recipeTags: Record<string, number[]> = {},
   ) {
     this.recipes = recipes.map(({ ingredients, ...r }) => makeRecipe(r));
     for (const { id, ingredients = [] } of recipes) {
@@ -84,7 +87,23 @@ export class InMemoryRecipeRepository implements RecipeRepository {
 
   async findByIngredientContaining(text: string) {
     const needle = text.toLowerCase();
-    return this.recipes.filter((r) => this.usesIngredient(r.id, (i) => i.includes(needle))).map(toSummary);
+    return this.recipes
+      .filter((r) => this.usesIngredient(r.id, (ingredient) => ingredient.includes(needle)))
+      .map(toSummary);
+  }
+
+  async findByIngredientOrAliasContaining(text: string) {
+    const needle = text.toLowerCase();
+    const matchingIngredients = new Set(
+      [...this.aliases]
+        .filter(([alias]) => alias.includes(needle))
+        .map(([, canonical]) => canonical.toLowerCase()),
+    );
+    return this.recipes
+      .filter((r) =>
+        this.usesIngredient(r.id, (ingredient) => ingredient.includes(needle) || matchingIngredients.has(ingredient)),
+      )
+      .map(toSummary);
   }
 
   async getRecipe(id: number) {
@@ -109,25 +128,17 @@ export class InMemoryRecipeRepository implements RecipeRepository {
     return names.map((n) => this.resolve(n));
   }
 
-  async suggestIngredients(prefix: string, limit: number) {
-    const p = prefix.toLowerCase();
-    const suggestions = new Map<string, IngredientSuggestion>();
+  async findIngredientMatches(text: string) {
+    const t = text.toLowerCase();
+    const names = new Set<string>();
     for (const ings of this.ingredients.values()) {
-      for (const ing of ings) {
-        if (ing.ingredient.toLowerCase().startsWith(p)) {
-          suggestions.set(ing.ingredient, { ingredient: ing.ingredient, matchedAlias: null });
-        }
-      }
+      for (const ing of ings) if (ing.ingredient.toLowerCase().includes(t)) names.add(ing.ingredient);
     }
-    for (const [alias, canonical] of this.aliases) {
-      if (alias.startsWith(p) && !suggestions.has(canonical)) {
-        suggestions.set(canonical, { ingredient: canonical, matchedAlias: alias });
-      }
-    }
-    return [...suggestions.values()].sort((a, b) =>
-      Number(a.matchedAlias !== null) - Number(b.matchedAlias !== null) ||
-      a.ingredient.localeCompare(b.ingredient),
-    ).slice(0, limit);
+    const direct = [...names].map((ingredient): IngredientSuggestion => ({ ingredient, matchedAlias: null }));
+    const aliases = [...this.aliases]
+      .filter(([alias]) => alias.includes(t))
+      .map(([alias, ingredient]): IngredientSuggestion => ({ ingredient, matchedAlias: alias }));
+    return [...direct, ...aliases];
   }
 
   async findIngredient(name: string) {
@@ -142,6 +153,10 @@ export class InMemoryRecipeRepository implements RecipeRepository {
 
   async findByDuplicateGroup(group: string) {
     return this.recipes.filter((r) => r.duplicateGroup === group).map(toSummary);
+  }
+
+  async listRecipeIdsByTag(tag: string) {
+    return this.recipeTags[tag.toLowerCase()] ?? [];
   }
 
   async listPantryTracking() {

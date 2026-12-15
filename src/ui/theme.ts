@@ -32,9 +32,9 @@ export const colors = {
   surfaceTranslucent: 'rgba(255,253,249,0.92)',
   /** A pressed row, and the highlighted first row, in the suggestion dropdown. */
   pressed: '#F6EBD3',
-  /** The bottom dock's see-through fill where there is no Liquid Glass (surface at 55% opacity). */
+  /** The bottom dock's see-through fill on Android 11 and older, where there is no blur (surface at 55% opacity). */
   dockSurface: 'rgba(255,253,249,0.55)',
-  /** The dock's thin glassy outline. */
+  /** The dock's thin outline. */
   dockBorder: 'rgba(255,255,255,0.75)',
   /** The pill behind the current tab in the dock (accent at 14% opacity). */
   accentTint: 'rgba(163,74,27,0.14)',
@@ -42,6 +42,17 @@ export const colors = {
   grabber: '#CDBFA6',
   /** Dims the screen behind the open seasoning tray (text at 38% opacity). */
   scrim: 'rgba(51,42,34,0.38)',
+  /** A recipe ingredient on hand: its check, and the circle behind it. */
+  green: '#3B6A2D',
+  greenSoft: '#E4EEDA',
+  /** The circle behind a missing ingredient's cross (its cross and text are the accent). */
+  accentSoft: '#F6E2D6',
+  /** The row behind a missing ingredient. */
+  accentWash: '#FBF0EA',
+  /** The row behind an ingredient there isn't enough of (its circle is amberSoft). */
+  amberWash: '#FBF5E4',
+  /** The button on the dark notice bar (surface at 14% opacity). */
+  noticeButton: 'rgba(255,253,249,0.14)',
 } as const;
 
 /** Spacing steps in px, from the mockup's paddings and gaps. */
@@ -76,6 +87,9 @@ export const radii = {
   tile: 13,
 } as const;
 
+/** The outline of an outlined button ("Return to Pantry" and the bookmark beside it), so the footer's outlines match. */
+export const outlineWidth = 1.5;
+
 /** The floating bottom dock's size and place, in px. */
 export const dock = {
   /** Gap between the dock and the bottom of the screen on the board (no home indicator); see platform/dockLayout. */
@@ -92,6 +106,8 @@ export const fontSize = {
   /** Pills and tab labels. */
   label: 11,
   caption: 12,
+  /** The line under a recipe ingredient that is short, swapped or missing. */
+  checkDetail: 12.5,
   meta: 13,
   body: 14,
   input: 15,
@@ -149,6 +165,14 @@ export const shadows = {
     shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.18,
     shadowRadius: 12,
+    elevation: 8,
+  },
+  /** The dark bar that says what just happened ("Removed Chili"). */
+  noticeBar: {
+    shadowColor: colors.text,
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.3,
+    shadowRadius: 11,
     elevation: 8,
   },
   /** The closed seasoning tray's handle, above "Find recipes". */

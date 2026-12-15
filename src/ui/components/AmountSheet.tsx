@@ -1,12 +1,14 @@
 // PRESENTATION LAYER: what the amount sheet shows, as on the board's "Pantry — Amount & Unit Sheet" artboard:
 // a grab bar, a header ("Garlic", "Counted in cloves", "Now 2 cloves"), the amount with −5 / −1 / +1 / +5 and a
 // number field, a row of unit chips, and Save. It fills the BottomSheet the screen draws. It edits a draft:
-// Save hands the amount and unit to onSave; the grab bar (like the backdrop) closes without saving.
+// Save hands the amount and unit to onSave; the grab bar (like the backdrop) closes without saving. The grab bar
+// and header can be dragged through dragHandlers (BottomSheet moves the sheet with them).
+// Remove (beside Save, or Save itself once the amount is 0) hands the item to onRemove. The board has no Remove.
 // Unlike the board, picking a unit converts the amount (2 cups → 32 tbsp) rather than only relabelling it.
 // Left out from the board: the category and "profile" in the header (no data), and "Common amounts".
 import React, { useState } from 'react';
-import { Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { isValidPantryAmount, pantryAmountLimit, shownPantryAmount, stepDraftAmount, type PantryItem } from '../../domain/pantry';
+import { Keyboard, ScrollView, StyleSheet, Text, TextInput, View, type GestureResponderHandlers } from 'react-native';
+import { amountSheetAction, isValidPantryAmount, pantryAmountLimit, shownPantryAmount, stepDraftAmount, type PantryItem } from '../../domain/pantry';
 import { convertPantryAmount, type UnitChoice } from '../../domain/unitConversions';
 import {
   ESTIMATE_NOTE,
@@ -14,11 +16,13 @@ import {
   formatAmountLimit,
   formatCountedIn,
   formatNowBadge,
+  formatRemoveLabel,
   formatSheetStepLabel,
   formatUnitChoice,
   parseAmountText,
 } from '../format/pantryAmount';
 import { formatIngredientName, formatPantryUnit } from '../format/pantryInfo';
+import { PressableScale } from './PressableScale';
 import { colors, fonts, fontSize, radii, spacing } from '../theme';
 import { SheetFooterButton, SheetGrabBar, SheetHeader, SheetSectionLabel } from './SheetParts';
 import { UnitChip } from './UnitChip';
@@ -28,12 +32,16 @@ type Props = {
   /** The units it can be shown in (pantryUnitChoices); one or none hides the unit row. */
   choices: UnitChoice[];
   onSave: (amount: number, unit: string | null) => void;
+  /** Removes the item: from the Remove button beside Save, or from Save once the amount is 0 (it reads Remove then). */
+  onRemove: () => void;
   onClose: () => void;
+  /** Lets a finger drag the sheet down by its grab bar and header (from BottomSheet). */
+  dragHandlers?: Partial<GestureResponderHandlers>;
 };
 
 const STEPS = [-5, -1, 1, 5];
 
-export function AmountSheet({ item, choices, onSave, onClose }: Props) {
+export function AmountSheet({ item, choices, onSave, onRemove, onClose, dragHandlers }: Props) {
   const onHand = shownPantryAmount(item);
   const [unit, setUnit] = useState(onHand.unit);
   /** The draft amount, exact: the field shows it rounded, so a unit change there and back doesn't drift. */
@@ -61,25 +69,36 @@ export function AmountSheet({ item, choices, onSave, onClose }: Props) {
     setAmount(parseAmountText(typed));
   }
 
+  const action = amountSheetAction(item, amount, unit);
+
   function save() {
     Keyboard.dismiss();
-    if (amount !== null && isValidPantryAmount(item, amount, unit)) onSave(amount, unit);
+    if (action === 'remove') onRemove();
+    else if (action === 'save' && amount !== null) onSave(amount, unit);
+  }
+
+  function remove() {
+    Keyboard.dismiss();
+    onRemove();
   }
 
   const limit = pantryAmountLimit(item, unit);
   const overLimit = amount !== null && !isValidPantryAmount(item, amount, unit) && amount > 0;
   const estimated = choices.find((choice) => choice.unit === unit)?.approximate ?? false;
   const unitText = formatPantryUnit(amount ?? 0, unit);
+  const removeLabel = formatRemoveLabel(item.name);
 
   return (
     <View>
-      <SheetGrabBar label="Close without saving" onPress={onClose} />
-      <SheetHeader
-        icon="pantry"
-        title={formatIngredientName(item.name)}
-        subtitle={formatCountedIn(item.unit)}
-        badge={formatNowBadge(onHand.amount, onHand.unit, onHand.approximate)}
-      />
+      <View testID="amount-sheet-drag-area" {...dragHandlers}>
+        <SheetGrabBar label="Close without saving" onPress={onClose} />
+        <SheetHeader
+          icon="pantry"
+          title={formatIngredientName(item.name)}
+          subtitle={formatCountedIn(item.unit)}
+          badge={formatNowBadge(onHand.amount, onHand.unit, onHand.approximate)}
+        />
+      </View>
 
       <View style={styles.amountRow}>
         {STEPS.slice(0, 2).map((by) => (
@@ -129,7 +148,16 @@ export function AmountSheet({ item, choices, onSave, onClose }: Props) {
       ) : null}
 
       <View style={styles.footer}>
-        <SheetFooterButton label="Save" onPress={save} disabled={amount === null || !isValidPantryAmount(item, amount, unit)} />
+        {action === 'remove' ? (
+          <SheetFooterButton label="Remove" accessibilityLabel={removeLabel} tone="remove" onPress={save} />
+        ) : (
+          <SheetFooterButton
+            label="Save"
+            onPress={save}
+            disabled={action === null}
+            side={{ label: 'Remove', accessibilityLabel: removeLabel, icon: 'trash', onPress: remove }}
+          />
+        )}
       </View>
     </View>
   );
@@ -138,14 +166,17 @@ export function AmountSheet({ item, choices, onSave, onClose }: Props) {
 function StepButton({ by, unit, onPress }: { by: number; unit: string | null; onPress: () => void }) {
   const big = Math.abs(by) === 5;
   return (
-    <Pressable
+    <PressableScale
+      size="small"
       accessibilityRole="button"
       accessibilityLabel={formatSheetStepLabel(by, unit)}
       onPress={onPress}
+      // Android fades the button as one picture, not its fill, border and label separately (see AGENTS.md §5.2).
+      needsOffscreenAlphaCompositing
       style={({ pressed }) => [styles.step, big ? styles.stepBig : styles.stepSmall, pressed && styles.stepPressed]}
     >
       <Text style={styles.stepText}>{by < 0 ? `−${-by}` : `+${by}`}</Text>
-    </Pressable>
+    </PressableScale>
   );
 }
 

@@ -85,14 +85,35 @@ describe('SqliteRecipeRepository', () => {
     it('finds recipes by exact canonical name, ordered by total time', async () => {
       expect(names(await repo.findByIngredient('chickpea'))).toEqual([
         'Scallion Herb Chickpea Salad',
+        'Chickpea Tacos',
         'Greek Style Sausage & Chick Peas',
+        'Sriracha Chickpea Salad Wraps',
+        'Chicken Curry with Chickpeas and Tomatoes',
+        'Indian Rice Curry with Chickpeas',
+        'Vegetarian Chili for One',
+        'Curried Chickpeas',
         'Curried Chickpeas with Spinach',
+        'Pasta with Spinach, Chickpeas, and Bacon',
+        'Savory Bean Pasta',
+        '1-Pot Chickpea Shakshuka',
+        'Chickpeas and Macaroni',
         'Pasta e Ceci',
+        'Beef and Tomato Rice Bowl',
+        'Coconut Curry Chickpeas',
+        'Easy Chorizo Soup',
+        'Spicy Chicken Stew',
+        'Spinach Egg Pie (Eggah bi Sabaneh)',
+        'Three Bean Stew with Vegetables',
+        'Chana Saag Curry',
+        'Chickpea Tomato Soup with Rosemary',
+        'Lisa\'s Co-Op Kale Soup',
+        'Spanish Chickpeas and Rice',
+        'Easy Homemade Falafel',
       ]);
     });
 
     it('resolves an alias to its canonical name', async () => {
-      expect(await repo.findByIngredient('scallions')).toHaveLength(23);
+      expect(await repo.findByIngredient('scallions')).toHaveLength(214);
     });
 
     it('returns nothing when there is no exact match', async () => {
@@ -102,16 +123,43 @@ describe('SqliteRecipeRepository', () => {
 
   describe('findByIngredientContaining', () => {
     it('matches part of an ingredient name, ordered by recipe name', async () => {
-      expect(names(await repo.findByIngredientContaining('noodle'))).toEqual([
+      const matches = await repo.findByIngredientContaining('noodle');
+      expect(matches).toHaveLength(137);
+      expect(names(matches.filter((recipe) => recipe.id <= 632))).toEqual([
+        'Beef Stroganoff',
+        'Beef Teriyaki Noodles',
+        'Chicken Noodle Casserole',
+        'Crockpot Chicken Noodle Soup',
+        'Easy Tuna Casserole',        'Grandma\'s Tomato Soup',
         'Hearty Beef Noodle Soup',
+        'Lo Mein for One',        'Poor Man\'s Casserole',
         'Quick and Easy Goulash',
+        'Skillet Lasagna',
+        'Slow-Cooker Chicken Stroganoff',
+        'Slow-Cooker Ranch Chicken',
         'Spicy Sriracha Noodles',
       ]);
+    });
+
+    it('matches a partial alias to its canonical ingredient', async () => {
+      const partialAliasMatches = names(await repo.findByIngredientOrAliasContaining('scallio')).sort((a, b) => a.localeCompare(b));
+      const canonicalMatches = names(await repo.findByIngredient('scallions')).sort((a, b) => a.localeCompare(b));
+      expect(partialAliasMatches).toEqual(canonicalMatches);
     });
 
     it('treats % and _ as literal characters, not wildcards', async () => {
       expect(await repo.findByIngredientContaining('%')).toEqual([]);
       expect(await repo.findByIngredientContaining('_')).toEqual([]);
+    });
+  });
+
+  describe('listRecipeIdsByTag', () => {
+    it('returns the recipes with the Meal Prep tag, ignoring tag case', async () => {
+      expect(await repo.listRecipeIdsByTag('meal prep')).toHaveLength(1618);
+    });
+
+    it('returns no recipe ids for an unknown tag', async () => {
+      expect(await repo.listRecipeIdsByTag('Not A Tag')).toEqual([]);
     });
   });
 
@@ -125,29 +173,30 @@ describe('SqliteRecipeRepository', () => {
     });
   });
 
-  describe('suggestIngredients', () => {
-    it('ranks direct name matches before aliases and returns the matching alias', async () => {
-      const suggestions = await repo.suggestIngredients('g', 100);
-      const garlicIndex = suggestions.findIndex((item) => item.ingredient.toLowerCase() === 'garlic');
-      const aliasMatch = suggestions.find((item) => item.matchedAlias?.toLowerCase() === 'ground black pepper');
-      expect(garlicIndex).toBeGreaterThanOrEqual(0);
-      expect(aliasMatch?.ingredient.toLowerCase()).toBe('black pepper');
-      expect(suggestions.indexOf(aliasMatch!)).toBeGreaterThan(garlicIndex);
+  describe('findIngredientMatches', () => {
+    it('finds an ingredient name that contains the text', async () => {
+      expect(await repo.findIngredientMatches('tomato')).toContainEqual({ ingredient: 'grape tomato', matchedAlias: null });
     });
 
-    it('returns canonical names matching by name or alias prefix', async () => {
-      expect(await repo.suggestIngredients('par', 10)).toEqual([
-        { ingredient: 'Parmesan cheese', matchedAlias: null },
-        { ingredient: 'parsley', matchedAlias: null },
-      ]);
+    it('finds an alias that contains the text, with its ingredient', async () => {
+      expect(await repo.findIngredientMatches('pepper')).toContainEqual({
+        ingredient: 'jalapeño',
+        matchedAlias: 'jalapeno peppers',
+      });
     });
 
-    it('respects the limit', async () => {
-      expect(await repo.suggestIngredients('c', 3)).toHaveLength(3);
+    it('lists an ingredient name once, however many recipes use it', async () => {
+      const matches = await repo.findIngredientMatches('ground beef');
+      expect(matches.filter((m) => m.ingredient === 'ground beef' && m.matchedAlias === null)).toHaveLength(1);
+    });
+
+    it('finds every match, with no limit', async () => {
+      // 131 ingredient names alone contain "g" in data version 3.
+      expect((await repo.findIngredientMatches('g')).length).toBeGreaterThan(131);
     });
 
     it('treats % as a literal character', async () => {
-      expect(await repo.suggestIngredients('%', 10)).toEqual([]);
+      expect(await repo.findIngredientMatches('%')).toEqual([]);
     });
   });
 
@@ -175,12 +224,12 @@ describe('SqliteRecipeRepository', () => {
 
   describe('listRecipeSummaries and listIngredientUsage', () => {
     it('lists every recipe', async () => {
-      expect(await repo.listRecipeSummaries()).toHaveLength(130);
+      expect(await repo.listRecipeSummaries()).toHaveLength(2867);
     });
 
     it('lists every ingredient line with its optional flag as a boolean', async () => {
       const usage = await repo.listIngredientUsage();
-      expect(usage).toHaveLength(1017);
+      expect(usage).toHaveLength(24477);
       expect(usage).toContainEqual({ recipeId: 1, ingredient: 'cilantro', isOptional: true });
     });
   });

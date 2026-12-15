@@ -1,7 +1,7 @@
 // Tests app/recipe/[id].tsx (the file name leaves out the brackets, which Jest path patterns treat as special).
 import React from 'react';
 import { act, render } from '@testing-library/react-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import type { RecipeServices } from '../../../src/createRecipeServices';
 import { RecipeServicesProvider } from '../../../src/ui/RecipeServicesContext';
 import { RecipeDetailScreen } from '../../../src/ui/screens/RecipeDetailScreen';
@@ -11,6 +11,7 @@ import { lastProps } from '../../support/recordProps';
 jest.mock('expo-router', () => ({
   router: { push: jest.fn(), back: jest.fn(), dismissTo: jest.fn() },
   useLocalSearchParams: jest.fn(),
+  useFocusEffect: jest.fn(),
 }));
 jest.mock('../../../src/ui/screens/RecipeDetailScreen', () => {
   const { recordProps } = jest.requireActual('../../support/recordProps');
@@ -21,6 +22,8 @@ jest.mock('../../../src/ui/screens/RecipeDetailScreen', () => {
 const services = {
   getRecipeDetail: jest.fn(() => new Promise(() => {})),
   getSimilarRecipes: jest.fn().mockResolvedValue([]),
+  checkRecipeAgainstPantry: jest.fn().mockResolvedValue(null),
+  listBookmarkIds: jest.fn().mockResolvedValue([]),
 } as unknown as RecipeServices;
 
 /** Renders the route as if the URL were /recipe/<id>. */
@@ -65,9 +68,34 @@ describe('recipe route', () => {
     expect(router.back).toHaveBeenCalledTimes(1);
   });
 
+  it('tells the screen when it comes back into view', async () => {
+    await renderRoute({ id: '42' });
+    const focus = () => act(async () => jest.mocked(useFocusEffect).mock.lastCall![0]());
+    await focus();
+    await focus();
+    expect(screenProps().refreshKey).toBe(1);
+  });
+
   it('returns to the pantry route', async () => {
     await renderRoute({ id: '42' });
     await act(async () => screenProps().onReturnToPantry());
     expect(router.dismissTo).toHaveBeenCalledWith('/');
+  });
+
+  it('goes back to the pantry route with a request to use the ingredients at the scale shown', async () => {
+    await renderRoute({ id: '42' });
+    await act(async () => screenProps().onUseIngredients(42, 2));
+    expect(router.dismissTo).toHaveBeenLastCalledWith({
+      pathname: '/',
+      params: { useRecipe: '42', useScale: '2', useKey: expect.any(String) },
+    });
+  });
+
+  it('gives every use a new key, so using a recipe twice takes it out twice', async () => {
+    await renderRoute({ id: '42' });
+    await act(async () => screenProps().onUseIngredients(42, 1));
+    await act(async () => screenProps().onUseIngredients(42, 1));
+    const keys = jest.mocked(router.dismissTo).mock.calls.slice(-2).map(([href]) => (href as unknown as { params: { useKey: string } }).params.useKey);
+    expect(new Set(keys).size).toBe(2);
   });
 });

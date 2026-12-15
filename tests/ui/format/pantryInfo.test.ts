@@ -4,11 +4,17 @@ import {
   formatMatchedAgainst,
   formatOnHand,
   formatPantryUnit,
+  formatRemovedNotice,
+  formatRestoreChanges,
   formatSeasoningAdded,
   formatSeasoningName,
   formatSeasoningSection,
   formatStapleAssumed,
   formatTrayCount,
+  formatUndoRemoveLabel,
+  formatUndoUseLabel,
+  formatUsedIngredients,
+  formatNothingToUse,
   formatUnknownIngredient,
 } from '../../../src/ui/format/pantryInfo';
 
@@ -142,5 +148,76 @@ describe('formatSeasoningAdded', () => {
 describe('formatStapleAssumed', () => {
   it('says recipes already assume the staple', () => {
     expect(formatStapleAssumed('olive oil')).toBe('Recipes already assume you have olive oil.');
+  });
+});
+
+describe('formatRestoreChanges', () => {
+  it('names an ingredient the recipe data no longer has', () => {
+    expect(formatRestoreChanges([{ kind: 'removed', name: 'ale' }])).toBe('Updated for new recipe data: Ale removed.');
+  });
+
+  it('names an item that moved to the seasonings', () => {
+    expect(formatRestoreChanges([{ kind: 'movedToSeasonings', name: 'cumin' }])).toBe(
+      'Updated for new recipe data: Cumin moved to Seasonings.',
+    );
+  });
+
+  it('names a seasoning that moved to the list', () => {
+    expect(formatRestoreChanges([{ kind: 'movedToList', name: 'green onion' }])).toBe(
+      'Updated for new recipe data: Green Onion moved to your list.',
+    );
+  });
+
+  it('joins two names of the same change with "and"', () => {
+    const changes = [
+      { kind: 'removed', name: 'ale' },
+      { kind: 'removed', name: 'sumac' },
+    ] as const;
+    expect(formatRestoreChanges([...changes])).toBe('Updated for new recipe data: Ale and Sumac removed.');
+  });
+
+  it('joins three or more names with commas, then "and"', () => {
+    const changes = (['ale', 'sumac', 'kale'] as const).map((name) => ({ kind: 'removed' as const, name }));
+    expect(formatRestoreChanges(changes)).toBe('Updated for new recipe data: Ale, Sumac and Kale removed.');
+  });
+
+  it('separates different changes with semicolons, removals first', () => {
+    expect(
+      formatRestoreChanges([
+        { kind: 'movedToSeasonings', name: 'cumin' },
+        { kind: 'removed', name: 'ale' },
+        { kind: 'movedToList', name: 'garlic' },
+      ]),
+    ).toBe('Updated for new recipe data: Ale removed; Cumin moved to Seasonings; Garlic moved to your list.');
+  });
+});
+
+describe('formatRemovedNotice', () => {
+  it('says which ingredient was removed', () => {
+    expect(formatRemovedNotice('green onion')).toBe('Removed Green Onion.');
+  });
+});
+
+describe('formatUndoRemoveLabel', () => {
+  it("names the ingredient Undo brings back, for screen readers", () => {
+    expect(formatUndoRemoveLabel('garlic')).toBe('Undo removing Garlic');
+  });
+});
+
+describe('formatUsedIngredients', () => {
+  it("says which recipe's ingredients came out of the pantry", () => {
+    expect(formatUsedIngredients('Sloppy Joes')).toBe('Used the ingredients for Sloppy Joes.');
+  });
+});
+
+describe('formatUndoUseLabel', () => {
+  it('names the recipe for screen readers', () => {
+    expect(formatUndoUseLabel('Sloppy Joes')).toBe('Undo using the ingredients for Sloppy Joes');
+  });
+});
+
+describe('formatNothingToUse', () => {
+  it('says the pantry had nothing the recipe takes', () => {
+    expect(formatNothingToUse('Sloppy Joes')).toBe('Nothing in your pantry to use for Sloppy Joes.');
   });
 });

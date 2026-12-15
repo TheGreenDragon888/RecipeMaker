@@ -1,12 +1,15 @@
 import React from 'react';
 import { Animated, Keyboard } from 'react-native';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import type { RecipeServices } from '../../../src/createRecipeServices';
 import { TRAY_SLIDE_MS } from '../../../src/ui/motion/trayDrag';
 import { PantryScreen } from '../../../src/ui/screens/PantryScreen';
-import { dock } from '../../../src/ui/theme';
+import { colors, dock, shadows, spacing } from '../../../src/ui/theme';
 import type { PantryCatalog } from '../../../src/domain/pantryCatalog';
-import { listContentStyle, shownIcons, shownText, styleOf, tapTwiceBeforeRedraw } from '../../support/screen';
+import type { PantryItem } from '../../../src/domain/pantry';
+import type { PantryRestoreChange, RestoredPantry } from '../../../src/domain/savedPantry';
+import { drag } from '../../support/drag';
+import { fadesAsOnePicture, layoutBoxOf, listContentStyle, shownIcons, shownOfType, shownText, styleOf, tapTwiceBeforeRedraw, touchClaimingAncestors } from '../../support/screen';
 
 const suggestion = (ingredient: string, matchedAlias: string | null = null) => ({ ingredient, matchedAlias });
 
@@ -20,17 +23,38 @@ const EMPTY_CATALOG: PantryCatalog = { units: {}, seasoningGroups: [] };
  */
 const stillLoading = () => jest.fn(() => new Promise<PantryCatalog>(() => {}));
 
-/** By default every typed word counts as a known ingredient (lowercased), and nothing is suggested. */
+/** A saved pantry as loadSavedPantry returns it: empty, with nothing changed, unless given. */
+const restored = (pantry: PantryItem[] = [], seasoningsOn: string[] = [], changes: PantryRestoreChange[] = []): RestoredPantry => ({
+  pantry,
+  seasoningsOn,
+  changes,
+});
+
+/**
+ * By default every typed word counts as a known ingredient (lowercased), nothing is suggested, the saved pantry
+ * loads empty (before the test acts), and saving works.
+ */
 async function setup({
   suggestIngredients = jest.fn().mockResolvedValue([]),
   findIngredient = jest.fn(async (raw: string) => raw.trim().toLowerCase() || null),
   getPantryCatalog = stillLoading(),
+  loadSavedPantry = jest.fn().mockResolvedValue(restored()),
+  savePantry = jest.fn().mockResolvedValue(undefined),
   bottomClearance,
-}: { suggestIngredients?: jest.Mock; findIngredient?: jest.Mock; getPantryCatalog?: jest.Mock; bottomClearance?: number } = {}) {
-  const services = { suggestIngredients, findIngredient, getPantryCatalog } as unknown as RecipeServices;
+  onSheetShownChange,
+}: {
+  suggestIngredients?: jest.Mock;
+  findIngredient?: jest.Mock;
+  getPantryCatalog?: jest.Mock;
+  loadSavedPantry?: jest.Mock;
+  savePantry?: jest.Mock;
+  bottomClearance?: number;
+  onSheetShownChange?: jest.Mock;
+} = {}) {
+  const services = { suggestIngredients, findIngredient, getPantryCatalog, loadSavedPantry, savePantry } as unknown as RecipeServices;
   const onFindRecipes = jest.fn();
-  await render(<PantryScreen services={services} onFindRecipes={onFindRecipes} now={sixPm} bottomClearance={bottomClearance} />);
-  return { suggestIngredients, findIngredient, getPantryCatalog, onFindRecipes };
+  await render(<PantryScreen services={services} onFindRecipes={onFindRecipes} now={sixPm} bottomClearance={bottomClearance} onSheetShownChange={onSheetShownChange} />);
+  return { suggestIngredients, findIngredient, getPantryCatalog, loadSavedPantry, savePantry, onFindRecipes };
 }
 
 /** A promise the test resolves or rejects later, to control when a service reply arrives. */
@@ -74,7 +98,7 @@ async function addIngredient(text: string) {
 function pantryRows() {
   return screen.queryAllByLabelText(/^Increase .+ quantity$/).map((increase) => {
     const label = String(increase.props.accessibilityLabel);
-    const text = shownText(increase.parent!.parent!).filter((piece) => piece.trim() !== '');
+    const text = shownText(layoutBoxOf(increase).parent!.parent!).filter((piece) => piece.trim() !== '');
     return {
       name: label.slice('Increase '.length, -' quantity'.length),
       quantity: Number(text[1]),
@@ -90,13 +114,18 @@ const pantryQuantities = () => pantryRows().map((row) => row.quantity);
 const suggestionButtons = () => screen.queryAllByRole('button', { name: /^Add / }).map((b) => b.props.accessibilityLabel);
 
 /** The view the find button floats in. */
-const findButtonHolder = (label: string) => byLabel(label).parent!;
+const findButtonHolder = (label: string) => layoutBoxOf(byLabel(label)).parent!;
 
 describe('PantryScreen', () => {
   describe('pantry list', () => {
     it('shows the tagline for the time of day', async () => {
       await setup();
       expect(shownText()).toContain("what's for dinner?");
+    });
+
+    it("leaves room on the tagline's right so its handwritten '?' isn't sliced off", async () => {
+      await setup();
+      expect(styleOf(screen.getByText("what's for dinner?")).paddingRight).toBeGreaterThanOrEqual(spacing.xs);
     });
 
     it('draws a search icon in the text field', async () => {
@@ -181,6 +210,13 @@ describe('PantryScreen', () => {
       expect(styleOf(findButtonHolder('Find recipes with 0 ingredients')).bottom).toBe(110);
     });
 
+    // Android draws the holder's shadow under the whole holder, so it showed through the see-through disabled
+    // button as a box. A solid fill under the button hides it.
+    it("fills the find button's holder with the screen's background, so its shadow can't show through the button", async () => {
+      await setup();
+      expect(styleOf(findButtonHolder('Find recipes with 0 ingredients')).backgroundColor).toBe(colors.background);
+    });
+
     it('leaves room below the last ingredient for a dock lifted by a home indicator', async () => {
       await setup({ bottomClearance: 110 });
       expect(listContentStyle().paddingBottom).toBeGreaterThan(110);
@@ -215,6 +251,53 @@ describe('PantryScreen', () => {
       await addIngredient('egg');
       tapTwiceBeforeRedraw(byLabel('Remove tomato'));
       expect(pantryNames()).toEqual(['egg']);
+    });
+
+    it('says what − removed at 1, with Undo', async () => {
+      await setup();
+      await addIngredient('tomato');
+      await press('Remove tomato');
+      expect([shownText(), screen.getByRole('button', { name: 'Undo removing Tomato' })]).toEqual([
+        expect.arrayContaining(['Removed Tomato.']),
+        expect.anything(),
+      ]);
+    });
+
+    it('brings back what − removed when Undo is tapped', async () => {
+      await setup();
+      await addIngredient('tomato');
+      await addIngredient('egg');
+      await press('Remove tomato');
+      await press('Undo removing Tomato');
+      expect([pantryNames(), pantryQuantities()]).toEqual([['tomato', 'egg'], [1, 1]]);
+    });
+
+    it('hides the notice once Undo is tapped', async () => {
+      await setup();
+      await addIngredient('tomato');
+      await press('Remove tomato');
+      await press('Undo removing Tomato');
+      expect(shownText()).not.toContain('Removed Tomato.');
+    });
+
+    it('clears Undo when the user types', async () => {
+      await setup();
+      await addIngredient('tomato');
+      await press('Remove tomato');
+      await typeText('e');
+      expect(screen.queryByRole('button', { name: 'Undo removing Tomato' })).toBeNull();
+    });
+
+    it('offers Undo only for the latest removal', async () => {
+      await setup();
+      await addIngredient('tomato');
+      await addIngredient('egg');
+      await press('Remove tomato');
+      await press('Remove egg');
+      expect([
+        screen.queryByRole('button', { name: 'Undo removing Tomato' }),
+        shownText().filter((text) => text.startsWith('Removed')),
+      ]).toEqual([null, ['Removed Egg.']]);
     });
 
     it('stops the row from increasing at 99', async () => {
@@ -393,6 +476,241 @@ describe('PantryScreen', () => {
     });
   });
 
+  // Only the list closes the keyboard by itself (its scroll view); the header, the strip around the field and the
+  // floating notices are plain Views that take no taps, so the screen-wide wrapper covers them.
+  describe('tapping away from the field', () => {
+    let dismiss: jest.SpyInstance;
+    beforeEach(() => {
+      dismiss = jest.spyOn(Keyboard, 'dismiss');
+    });
+    afterEach(() => {
+      dismiss.mockRestore();
+    });
+
+    it('closes the keyboard when the title is tapped', async () => {
+      await setup();
+      await fireEvent.press(screen.getByText('My Pantry'));
+      expect(dismiss).toHaveBeenCalled();
+    });
+
+    it('closes the keyboard when the tagline is tapped', async () => {
+      await setup();
+      await fireEvent.press(screen.getByText("what's for dinner?"));
+      expect(dismiss).toHaveBeenCalled();
+    });
+
+    it('closes the keyboard when the strip around the field is tapped', async () => {
+      await setup();
+      await fireEvent.press(screen.getByTestId('add-area'));
+      expect(dismiss).toHaveBeenCalled();
+    });
+
+    it('closes the keyboard when a notice is tapped', async () => {
+      await setup({ suggestIngredients: jest.fn().mockRejectedValue(new Error('database busy')) });
+      await typeText('to');
+      await fireEvent.press(screen.getByText("Couldn't load suggestions"));
+      expect(dismiss).toHaveBeenCalled();
+    });
+
+    it('leaves a tap on a row button to change the amount', async () => {
+      await setup();
+      await addIngredient('tofu');
+      dismiss.mockClear();
+      await press('Increase tofu quantity');
+      expect(pantryQuantities()).toEqual([2]);
+      expect(dismiss).not.toHaveBeenCalled();
+    });
+
+    it('leaves a tap on a suggestion to add it', async () => {
+      await setup({ suggestIngredients: jest.fn().mockResolvedValue([suggestion('tofu')]) });
+      await typeText('to');
+      await press('Add tofu');
+      expect(pantryNames()).toEqual(['tofu']);
+      expect(dismiss).not.toHaveBeenCalled();
+    });
+  });
+
+  // A view that takes a touch landing on a blank spot (the tap-away wrapper) stops the list under it scrolling from
+  // that spot: iOS's scroll view won't scroll with an ancestor holding the touch, and on Android that view takes the
+  // swipe. The rows' names are plain text, so most of the list is blank spots. No list may sit inside such a view;
+  // the list closes the keyboard for its own blank spots.
+  describe('scrolling', () => {
+    it('has no view above the list that takes a touch on a blank spot', async () => {
+      await setup();
+      const lists = shownOfType('RCTScrollView');
+      expect(lists.length).toBeGreaterThan(0);
+      expect(lists.map((list) => touchClaimingAncestors(list).length)).toEqual(lists.map(() => 0));
+    });
+
+    it('has none above the list while the pantry has ingredients in it', async () => {
+      await setup();
+      await addIngredient('tofu');
+      expect(shownOfType('RCTScrollView').map((list) => touchClaimingAncestors(list).length)).toEqual([0]);
+    });
+
+    it('lets the list close the keyboard from its own blank spots', async () => {
+      await setup();
+      expect(shownOfType('RCTScrollView')[0].props.keyboardShouldPersistTaps).toBe('handled');
+    });
+  });
+
+  // However the field loses focus (a tap away, the amount sheet closing the keyboard, ...), its dropdown goes with it.
+  describe('when the field loses focus', () => {
+    const tofuSuggested = () => jest.fn().mockResolvedValue([suggestion('tofu')]);
+    const blur = () => fireEvent(field(), 'blur');
+    const focus = () => fireEvent(field(), 'focus');
+
+    it('hides the suggestions', async () => {
+      await setup({ suggestIngredients: tofuSuggested() });
+      await typeText('to');
+      await blur();
+      expect(suggestionButtons()).toEqual([]);
+    });
+
+    it('keeps the typed text', async () => {
+      await setup({ suggestIngredients: tofuSuggested() });
+      await typeText('to');
+      await blur();
+      expect(field().props.value).toBe('to');
+    });
+
+    it('shows the suggestions again when the field is focused with the text still in it', async () => {
+      await setup({ suggestIngredients: tofuSuggested() });
+      await typeText('to');
+      await blur();
+      await focus();
+      expect(suggestionButtons()).toEqual(['Add tofu']);
+    });
+
+    it('asks for no suggestions when the field is focused while blank', async () => {
+      const { suggestIngredients } = await setup();
+      await focus();
+      expect(suggestIngredients).not.toHaveBeenCalled();
+    });
+
+    it('ignores suggestions that arrive after it lost focus', async () => {
+      const forTo = deferred<{ ingredient: string; matchedAlias: string | null }[]>();
+      await setup({ suggestIngredients: jest.fn().mockReturnValueOnce(forTo.promise) });
+      await typeText('to');
+      await blur();
+
+      await act(async () => forTo.resolve([suggestion('tofu')]));
+
+      expect(suggestionButtons()).toEqual([]);
+    });
+
+    it('keeps a problem notice, which stays until the user types', async () => {
+      await setup({ suggestIngredients: jest.fn().mockRejectedValue(new Error('database busy')) });
+      await typeText('to');
+      await blur();
+      expect(shownText()).toContain("Couldn't load suggestions");
+    });
+
+    it('still adds the ingredient from a Done key lookup that was already on its way', async () => {
+      const known = deferred<string | null>();
+      await setup({ findIngredient: jest.fn().mockReturnValue(known.promise) });
+      await typeText('tofu');
+      await pressDone();
+      await blur();
+
+      await act(async () => known.resolve('tofu'));
+
+      expect(pantryNames()).toEqual(['tofu']);
+    });
+  });
+
+  describe('the clear button', () => {
+    const clearButton = () => screen.queryByRole('button', { name: 'Clear ingredient' });
+
+    it('is hidden while the field is empty', async () => {
+      await setup();
+      expect(clearButton()).toBeNull();
+    });
+
+    it('shows once something is typed', async () => {
+      await setup();
+      await typeText('to');
+      expect(clearButton()).toBeTruthy();
+    });
+
+    it('empties the field', async () => {
+      await setup();
+      await typeText('to');
+      await fireEvent.press(clearButton()!);
+      expect(field().props.value).toBe('');
+    });
+
+    it('hides itself after clearing', async () => {
+      await setup();
+      await typeText('to');
+      await fireEvent.press(clearButton()!);
+      expect(clearButton()).toBeNull();
+    });
+
+    it('hides the suggestions', async () => {
+      await setup({ suggestIngredients: jest.fn().mockResolvedValue([suggestion('tofu')]) });
+      await typeText('to');
+      await fireEvent.press(clearButton()!);
+      expect(suggestionButtons()).toEqual([]);
+    });
+
+    it('hides a problem notice', async () => {
+      await setup({ suggestIngredients: jest.fn().mockRejectedValue(new Error('database busy')) });
+      await typeText('to');
+      await fireEvent.press(clearButton()!);
+      expect(shownText()).not.toContain("Couldn't load suggestions");
+    });
+
+    it('ignores suggestions that arrive after clearing', async () => {
+      const forTo = deferred<{ ingredient: string; matchedAlias: string | null }[]>();
+      await setup({ suggestIngredients: jest.fn().mockReturnValueOnce(forTo.promise) });
+      await typeText('to');
+      await fireEvent.press(clearButton()!);
+
+      await act(async () => forTo.resolve([suggestion('tofu')]));
+
+      expect(suggestionButtons()).toEqual([]);
+    });
+  });
+
+  // Android clips a view to its parent's edges here (react-native-screens' Screen clips its children), so a
+  // dropdown hanging out of the text field's area is never drawn. It floats from the screen itself instead.
+  describe('where the dropdown floats', () => {
+    const fieldArea = () => screen.getByTestId('add-area');
+    const dropdown = () => screen.getByTestId('field-dropdown');
+
+    /** The field's area as measured on screen: 100 px from the top, 52 px tall. */
+    async function measureFieldArea() {
+      await fireEvent(fieldArea(), 'layout', { nativeEvent: { layout: { x: 20, y: 100, width: 350, height: 52 } } });
+    }
+
+    it('places the suggestions just under the text field', async () => {
+      await setup({ suggestIngredients: jest.fn().mockResolvedValue([suggestion('tofu')]) });
+      await measureFieldArea();
+      await typeText('to');
+      expect(styleOf(dropdown()).top).toBe(100 + 52 + spacing.sm);
+    });
+
+    it('places a notice just under the text field', async () => {
+      await setup({ suggestIngredients: jest.fn().mockRejectedValue(new Error('database busy')) });
+      await measureFieldArea();
+      await typeText('to');
+      expect(styleOf(dropdown()).top).toBe(100 + 52 + spacing.sm);
+    });
+
+    it("keeps the suggestions outside the text field's area, which Android would clip them to", async () => {
+      await setup({ suggestIngredients: jest.fn().mockResolvedValue([suggestion('tofu')]) });
+      await typeText('to');
+      expect(within(fieldArea()).queryByTestId('field-dropdown')).toBeNull();
+    });
+
+    it('lifts the suggestions as high as the find button, so Android draws them over it', async () => {
+      await setup({ suggestIngredients: jest.fn().mockResolvedValue([suggestion('tofu')]) });
+      await typeText('to');
+      expect(styleOf(dropdown()).elevation).toBeGreaterThanOrEqual(shadows.floatingButton.elevation);
+    });
+  });
+
   describe('units and seasonings', () => {
     const CATALOG: PantryCatalog = {
       units: { garlic: 'clove', egg: 'each' },
@@ -532,11 +850,11 @@ describe('PantryScreen', () => {
       expect(chip('Paprika').props.accessibilityState).toEqual({ checked: false });
     });
 
-    it('stops the tray above the dock', async () => {
+    it('dims the screen down to its bottom edge for the tray, where the dock was', async () => {
       await setup({ getPantryCatalog: jest.fn().mockResolvedValue(CATALOG), bottomClearance: 110 });
       await flush();
       await openTray();
-      expect(styleOf(screen.getByTestId('seasoning-backdrop', everything)).bottom).toBe(110);
+      expect(styleOf(screen.getByTestId('seasoning-backdrop', everything)).bottom).toBe(0);
     });
 
     it('counts the seasonings that are on on the find button', async () => {
@@ -563,6 +881,81 @@ describe('PantryScreen', () => {
       expect(byLabel('Find recipes with 1 ingredient')).toBeEnabled();
     });
 
+    describe('moving the dock out of the way of a sheet', () => {
+      // Without a home indicator the dock sits from 24 to 88 px up, and the closed handle 162 px up.
+      const withReporter = async () => {
+        const onSheetShownChange = jest.fn();
+        await setup({ getPantryCatalog: jest.fn().mockResolvedValue(CATALOG), onSheetShownChange });
+        await flush();
+        return onSheetShownChange;
+      };
+      const lastReport = (reporter: jest.Mock) => reporter.mock.calls.at(-1)?.[0];
+      const wait = (ms: number) => act(async () => { jest.advanceTimersByTime(ms); });
+      beforeEach(() => jest.useFakeTimers());
+      afterEach(() => jest.useRealTimers());
+
+      it('leaves the dock alone while no sheet is open', async () => {
+        const reporter = await withReporter();
+        expect(reporter).not.toHaveBeenCalledWith(true);
+      });
+
+      it("says a sheet covers the dock once the opening tray reaches the dock's spot", async () => {
+        const reporter = await withReporter();
+        await openTray();
+        await wait(TRAY_SLIDE_MS);
+        expect(lastReport(reporter)).toBe(true);
+      });
+
+      it('gives the dock back while the tray is still shrinking into its handle', async () => {
+        const reporter = await withReporter();
+        await openTray();
+        await wait(TRAY_SLIDE_MS);
+        await press('Done');
+        await wait(TRAY_SLIDE_MS / 2);
+        expect([lastReport(reporter), trays().length]).toEqual([false, 1]);
+      });
+
+      it('leaves the dock alone for a short drag of the handle', async () => {
+        const reporter = await withReporter();
+        drag(screen.getByTestId('seasoning-handle-drag-area', everything), [-10, -20], { release: false });
+        await flush();
+        expect(reporter).not.toHaveBeenCalledWith(true);
+      });
+
+      it('says a sheet covers the dock once the handle is dragged up far enough', async () => {
+        const reporter = await withReporter();
+        drag(screen.getByTestId('seasoning-handle-drag-area', everything), [-100, -250], { release: false });
+        await flush();
+        expect(lastReport(reporter)).toBe(true);
+      });
+
+      it('says a sheet covers the dock as the amount sheet slides up', async () => {
+        const reporter = await withReporter();
+        await addIngredient('garlic');
+        await fireEvent.press(screen.getByRole('button', { name: /^Edit amount.* for garlic$/ }));
+        await wait(50);
+        expect(lastReport(reporter)).toBe(true);
+      });
+
+      it('gives the dock back once an amount sheet dragged away has slid off', async () => {
+        const reporter = await withReporter();
+        await addIngredient('garlic');
+        await fireEvent.press(screen.getByRole('button', { name: /^Edit amount.* for garlic$/ }));
+        await wait(TRAY_SLIDE_MS);
+        drag(screen.getByTestId('amount-sheet-drag-area'), [20, 60]);
+        await wait(TRAY_SLIDE_MS);
+        expect(lastReport(reporter)).toBe(false);
+      });
+
+      it('gives the dock back when the screen goes away with a sheet over it', async () => {
+        const reporter = await withReporter();
+        await openTray();
+        await wait(TRAY_SLIDE_MS);
+        await screen.unmount();
+        expect(lastReport(reporter)).toBe(false);
+      });
+    });
+
     describe('notices that hide themselves', () => {
       beforeEach(() => jest.useFakeTimers());
       afterEach(() => jest.useRealTimers());
@@ -574,6 +967,16 @@ describe('PantryScreen', () => {
         await addIngredient('paprika');
         await wait(2700);
         expect(shownText()).toContain('Paprika is on in Seasonings.');
+      });
+
+      // The fade runs on the native animation driver, which Jest doesn't play, so this checks the view that holds
+      // the fade (the notice's parent) rather than catching it halfway.
+      it('fades the notice out as one picture', async () => {
+        await withCatalog();
+        await flush();
+        await addIngredient('paprika');
+        const fading = screen.getByText('Paprika is on in Seasonings.').parent!;
+        expect([styleOf(fading).opacity, fadesAsOnePicture(fading)]).toEqual([1, true]);
       });
 
       it('hides the seasoning notice after 3 seconds', async () => {
@@ -602,6 +1005,33 @@ describe('PantryScreen', () => {
         expect(shownText()).toContain('Ground Cumin is on in Seasonings.');
       });
 
+      it('keeps the Undo notice just before 5 seconds', async () => {
+        await withCatalog();
+        await flush();
+        await addIngredient('garlic');
+        await press('Remove garlic');
+        await wait(4700);
+        expect(screen.getByRole('button', { name: 'Undo removing Garlic' })).toBeOnTheScreen();
+      });
+
+      it('hides the Undo notice after 5 seconds', async () => {
+        await withCatalog();
+        await flush();
+        await addIngredient('garlic');
+        await press('Remove garlic');
+        await wait(5000);
+        expect(screen.queryByRole('button', { name: 'Undo removing Garlic' })).toBeNull();
+      });
+
+      it('fades the Undo notice out as one picture', async () => {
+        await withCatalog();
+        await flush();
+        await addIngredient('garlic');
+        await press('Remove garlic');
+        const fading = screen.getByTestId('notice');
+        expect([styleOf(fading).opacity, fadesAsOnePicture(fading)]).toEqual([1, true]);
+      });
+
       it('keeps an unknown-ingredient message until the user types', async () => {
         const findIngredient = jest.fn().mockResolvedValue(null);
         await setup({ findIngredient, getPantryCatalog: jest.fn().mockResolvedValue(CATALOG) });
@@ -624,7 +1054,7 @@ describe('PantryScreen', () => {
     });
 
     describe('amount sheet', () => {
-      const UNITS_CATALOG: PantryCatalog = { ...CATALOG, units: { flour: 'cup', 'black bean': 'can' } };
+      const UNITS_CATALOG: PantryCatalog = { ...CATALOG, units: { flour: 'cup', 'canned clams': 'can' } };
       const withUnits = (props: { bottomClearance?: number } = {}) =>
         setup({ getPantryCatalog: jest.fn().mockResolvedValue(UNITS_CATALOG), ...props });
       const editFlour = () => press('Edit amount and unit for flour');
@@ -699,6 +1129,23 @@ describe('PantryScreen', () => {
         expect(rowAmounts()).toEqual(['473 mL']);
       });
 
+      it('closes without saving when dragged down by its header', async () => {
+        await flourInPantry();
+        await editFlour();
+        await fireEvent.changeText(amountField(), '5');
+        drag(screen.getByTestId('amount-sheet-drag-area'), [20, 60]);
+        await act(async () => {});
+        expect(rowAmounts()).toEqual(['1 cup']);
+      });
+
+      it('starts closing when dragged down by its header', withFakeTimers(async () => {
+        await flourInPantry();
+        await editFlour();
+        drag(screen.getByTestId('amount-sheet-drag-area'), [20, 60]);
+        await slide();
+        expect(sheets()).toHaveLength(0);
+      }));
+
       it('closes without saving from the backdrop', async () => {
         await flourInPantry();
         await editFlour();
@@ -710,8 +1157,8 @@ describe('PantryScreen', () => {
       it('offers only the amount for an ingredient with one unit', async () => {
         await withUnits();
         await flush();
-        await addIngredient('black bean');
-        await press('Edit amount for black bean');
+        await addIngredient('canned clams');
+        await press('Edit amount for canned clams');
         expect(screen.queryAllByRole('radio')).toEqual([]);
       });
 
@@ -723,10 +1170,10 @@ describe('PantryScreen', () => {
         dismiss.mockRestore();
       });
 
-      it('stands above the dock', async () => {
+      it('stands on the bottom edge of the screen, where the dock was', async () => {
         await flourInPantry({ bottomClearance: 110 });
         await editFlour();
-        expect(styleOf(screen.getByTestId('bottom-sheet', everything)).bottom).toBe(110);
+        expect(styleOf(screen.getByTestId('bottom-sheet', everything)).bottom).toBe(0);
       });
 
       it('closes the seasoning tray when it opens', withFakeTimers(async () => {
@@ -745,6 +1192,76 @@ describe('PantryScreen', () => {
         await act(async () => { jest.advanceTimersByTime(1500); });
         expect([trays().length, sheets().length]).toEqual([1, 0]);
       }));
+    });
+
+    describe('removing from the amount sheet', () => {
+      const UNITS_CATALOG: PantryCatalog = { ...CATALOG, units: { ...CATALOG.units, flour: 'cup' } };
+      const REMOVE = 'Remove Flour from your pantry';
+      const rowAmounts = () =>
+        screen.queryAllByRole('button', { name: /^Edit amount/ }).map((button) => button.props.accessibilityValue.text);
+      const sheets = () => screen.queryAllByTestId('bottom-sheet', everything);
+
+      async function pantryOfThree() {
+        await setup({ getPantryCatalog: jest.fn().mockResolvedValue(UNITS_CATALOG) });
+        await flush();
+        await addIngredient('egg');
+        await addIngredient('flour');
+        await addIngredient('milk');
+        await press('Edit amount and unit for flour');
+      }
+
+      it("removes the ingredient from the sheet's Remove button", async () => {
+        await pantryOfThree();
+        await press(REMOVE);
+        expect(pantryNames()).toEqual(['egg', 'milk']);
+      });
+
+      it('removes the ingredient when it is saved at 0', async () => {
+        await pantryOfThree();
+        await fireEvent.changeText(screen.getByLabelText('Amount'), '0');
+        await press(REMOVE);
+        expect(pantryNames()).toEqual(['egg', 'milk']);
+      });
+
+      it('closes the sheet once removed, after sliding down', async () => {
+        jest.useFakeTimers();
+        try {
+          await pantryOfThree();
+          await press(REMOVE);
+          await act(async () => { jest.advanceTimersByTime(TRAY_SLIDE_MS); });
+          expect(sheets()).toHaveLength(0);
+        } finally {
+          jest.useRealTimers();
+        }
+      });
+
+      it('says what was removed, with Undo', async () => {
+        await pantryOfThree();
+        await press(REMOVE);
+        expect([shownText(), screen.getByRole('button', { name: 'Undo removing Flour' })]).toEqual([
+          expect.arrayContaining(['Removed Flour.']),
+          expect.anything(),
+        ]);
+      });
+
+      it('shows Undo after saving at 0, too', async () => {
+        await pantryOfThree();
+        await fireEvent.changeText(screen.getByLabelText('Amount'), '0');
+        await press(REMOVE);
+        expect(screen.getByRole('button', { name: 'Undo removing Flour' })).toBeOnTheScreen();
+      });
+
+      it('brings back the same amount, unit shown and place with Undo', async () => {
+        await pantryOfThree();
+        await fireEvent.changeText(screen.getByLabelText('Amount'), '0.5');
+        await fireEvent.press(screen.getByRole('radio', { name: 'tbsp' }));
+        await press('Save');
+        const before = rowAmounts();
+        await press('Edit amount and unit for flour');
+        await press(REMOVE);
+        await press('Undo removing Flour');
+        expect([pantryNames(), rowAmounts()]).toEqual([['egg', 'flour', 'milk'], before]);
+      });
     });
 
     describe('when the catalog cannot load', () => {
@@ -769,5 +1286,285 @@ describe('PantryScreen', () => {
         expect(handles()).toHaveLength(0);
       });
     });
+  });
+
+  describe('saved pantry', () => {
+    const TRAY_CATALOG: PantryCatalog = { units: { garlic: 'clove' }, seasoningGroups: [{ section: 'everyday', seasonings: ['paprika'] }] };
+    const withTray = () => jest.fn().mockResolvedValue(TRAY_CATALOG);
+    const loads = (value: RestoredPantry) => jest.fn().mockResolvedValue(value);
+    const neverLoads = () => jest.fn(() => new Promise<RestoredPantry>(() => {}));
+    const failsToLoad = () => jest.fn().mockRejectedValue(new Error('user.db'));
+    const flush = () => act(async () => {});
+    const loadingIndicator = () => screen.queryByLabelText('Loading your pantry');
+    const trayHandles = () => screen.queryAllByLabelText('Open seasonings tray', { includeHiddenElements: true });
+
+    it('shows the saved list once it loads', async () => {
+      await setup({ loadSavedPantry: loads(restored([{ name: 'garlic', quantity: 3, unit: 'clove' }])) });
+      expect([pantryNames(), pantryQuantities()]).toEqual([['garlic'], [3]]);
+    });
+
+    it('switches the saved seasonings back on', async () => {
+      await setup({ loadSavedPantry: loads(restored([], ['paprika'])) });
+      expect(byLabel('Find recipes with 1 ingredient')).toBeEnabled();
+    });
+
+    it('hides the loading indicator once the pantry has loaded', async () => {
+      await setup();
+      expect(loadingIndicator()).toBeNull();
+    });
+
+    describe('while it loads', () => {
+      it('says the pantry is loading', async () => {
+        await setup({ loadSavedPantry: neverLoads() });
+        expect(loadingIndicator()).toBeOnTheScreen();
+      });
+
+      it('leaves out the empty-pantry hint', async () => {
+        await setup({ loadSavedPantry: neverLoads() });
+        expect(shownText()).not.toContain('Add the ingredients you have.');
+      });
+
+      it('keeps the add field off, so nothing is added before the saved list arrives', async () => {
+        await setup({ loadSavedPantry: neverLoads() });
+        expect(field()).toBeDisabled();
+      });
+
+      it('hides the seasoning tray', async () => {
+        await setup({ getPantryCatalog: withTray(), loadSavedPantry: neverLoads() });
+        await flush();
+        expect(trayHandles()).toHaveLength(0);
+      });
+
+      it("doesn't save", async () => {
+        const { savePantry } = await setup({ loadSavedPantry: neverLoads() });
+        expect(savePantry).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('saving', () => {
+      it('saves the pantry it loaded, so what fitting it to the recipe data changed is kept', async () => {
+        const garlic = { name: 'garlic', quantity: 3, unit: 'clove' };
+        const { savePantry } = await setup({ loadSavedPantry: loads(restored([garlic], ['paprika'])) });
+        expect(savePantry).toHaveBeenLastCalledWith([garlic], ['paprika']);
+      });
+
+      it('saves the list when an ingredient is added', async () => {
+        const { savePantry } = await setup();
+        await addIngredient('garlic');
+        expect(savePantry).toHaveBeenLastCalledWith([{ name: 'garlic', quantity: 1, unit: null }], []);
+      });
+
+      it('saves the new amount when + is pressed', async () => {
+        const { savePantry } = await setup();
+        await addIngredient('garlic');
+        await press('Increase garlic quantity');
+        expect(savePantry).toHaveBeenLastCalledWith([{ name: 'garlic', quantity: 2, unit: null }], []);
+      });
+
+      it('saves the seasonings that are on', async () => {
+        const { savePantry } = await setup({ getPantryCatalog: withTray() });
+        await flush();
+        await addIngredient('paprika');
+        expect(savePantry).toHaveBeenLastCalledWith([], ['paprika']);
+      });
+
+      it('saves the list without an ingredient that was removed', async () => {
+        const { savePantry } = await setup();
+        await addIngredient('garlic');
+        await addIngredient('egg');
+        await press('Remove garlic');
+        expect(savePantry).toHaveBeenLastCalledWith([{ name: 'egg', quantity: 1, unit: null }], []);
+      });
+
+      it('saves the ingredient again after Undo', async () => {
+        const { savePantry } = await setup();
+        await addIngredient('garlic');
+        await press('Remove garlic');
+        await press('Undo removing Garlic');
+        expect(savePantry).toHaveBeenLastCalledWith([{ name: 'garlic', quantity: 1, unit: null }], []);
+      });
+
+      it("says so when the pantry can't be saved", async () => {
+        await setup({ savePantry: jest.fn().mockRejectedValue(new Error('disk full')) });
+        await addIngredient('garlic');
+        expect(shownText()).toContain('Couldn’t save your pantry.');
+      });
+    });
+
+    describe('after fitting it to new recipe data', () => {
+      const changed = () => loads(restored([], [], [{ kind: 'removed', name: 'ale' }]));
+
+      it('says what changed', async () => {
+        await setup({ loadSavedPantry: changed() });
+        expect(shownText()).toContain('Updated for new recipe data: Ale removed.');
+      });
+
+      it('keeps saying it past the 3 seconds an information notice lasts, since it shows at launch', async () => {
+        jest.useFakeTimers();
+        try {
+          await setup({ loadSavedPantry: changed() });
+          await act(async () => {
+            jest.advanceTimersByTime(5000);
+          });
+          expect(shownText()).toContain('Updated for new recipe data: Ale removed.');
+        } finally {
+          jest.useRealTimers();
+        }
+      });
+
+      it('says nothing when nothing changed', async () => {
+        await setup({ loadSavedPantry: loads(restored([{ name: 'garlic', quantity: 3, unit: 'clove' }])) });
+        expect(screen.queryByTestId('field-dropdown')).toBeNull();
+      });
+    });
+
+    describe("when it can't be loaded", () => {
+      it('says so, and that changes won’t be saved', async () => {
+        await setup({ loadSavedPantry: failsToLoad() });
+        expect(shownText()).toContain('Couldn’t load your saved pantry, so changes won’t be saved this time.');
+      });
+
+      it('starts with an empty pantry', async () => {
+        await setup({ loadSavedPantry: failsToLoad() });
+        expect(shownText()).toContain('Add the ingredients you have.');
+      });
+
+      it('still lets the user add ingredients', async () => {
+        await setup({ loadSavedPantry: failsToLoad() });
+        await addIngredient('garlic');
+        expect(pantryNames()).toEqual(['garlic']);
+      });
+
+      it("doesn't save a removal or its Undo", async () => {
+        const { savePantry } = await setup({ loadSavedPantry: failsToLoad() });
+        await addIngredient('garlic');
+        await press('Remove garlic');
+        await press('Undo removing Garlic');
+        expect(savePantry).not.toHaveBeenCalled();
+      });
+
+      it("doesn't save, so the pantry it couldn't read isn't overwritten", async () => {
+        const { savePantry } = await setup({ loadSavedPantry: failsToLoad() });
+        await addIngredient('garlic');
+        expect(savePantry).not.toHaveBeenCalled();
+      });
+    });
+  });
+});
+
+describe('PantryScreen using a recipe\'s ingredients', () => {
+  const garlic: PantryItem = { name: 'garlic', quantity: 6, unit: 'clove' };
+  const onion: PantryItem = { name: 'onion', quantity: 2, unit: 'each' };
+  const request = { recipeId: 7, scale: 2, key: '1' };
+  const afterCooking = { recipeName: 'Sloppy Joes', pantry: [{ ...garlic, quantity: 3 }, onion] };
+  const press = async (name: string) => fireEvent.press(screen.getByRole('button', { name }));
+
+  async function showPantry({
+    useRequest = request as typeof request | null,
+    loadSavedPantry = jest.fn().mockResolvedValue(restored([garlic, onion], ['paprika'])),
+    deductRecipeFromPantry = jest.fn().mockResolvedValue(afterCooking),
+  } = {}) {
+    const savePantry = jest.fn().mockResolvedValue(undefined);
+    const onUseRequestHandled = jest.fn();
+    const services = {
+      suggestIngredients: jest.fn().mockResolvedValue([]),
+      findIngredient: jest.fn(),
+      getPantryCatalog: stillLoading(),
+      loadSavedPantry,
+      savePantry,
+      deductRecipeFromPantry,
+    } as unknown as RecipeServices;
+    const view = (req: typeof request | null) => (
+      <PantryScreen services={services} onFindRecipes={jest.fn()} now={sixPm} useRequest={req} onUseRequestHandled={onUseRequestHandled} />
+    );
+    await render(view(useRequest));
+    await act(async () => {});
+    const showRequest = async (req: typeof request | null) => {
+      await screen.rerender(view(req));
+      await act(async () => {});
+    };
+    return { savePantry, deductRecipeFromPantry, onUseRequestHandled, showRequest };
+  }
+
+  it('works out the pantry after cooking from the pantry it loaded', async () => {
+    const { deductRecipeFromPantry } = await showPantry();
+    expect(deductRecipeFromPantry).toHaveBeenCalledWith(7, 2, { items: [garlic, onion], seasoningsOn: ['paprika'] });
+  });
+
+  it('saves the pantry after cooking', async () => {
+    const { savePantry } = await showPantry();
+    expect(savePantry).toHaveBeenLastCalledWith(afterCooking.pantry, ['paprika']);
+  });
+
+  it('says which recipe it used, with Undo', async () => {
+    await showPantry();
+    expect([shownText(), screen.getByRole('button', { name: 'Undo using the ingredients for Sloppy Joes' })]).toEqual([
+      expect.arrayContaining(['Used the ingredients for Sloppy Joes.']),
+      expect.anything(),
+    ]);
+  });
+
+  it('puts the pantry back as it was when Undo is tapped', async () => {
+    const { savePantry } = await showPantry();
+    await press('Undo using the ingredients for Sloppy Joes');
+    expect(savePantry).toHaveBeenLastCalledWith([garlic, onion], ['paprika']);
+  });
+
+  it('tells the route the request is handled, so it can clear it', async () => {
+    const { onUseRequestHandled } = await showPantry();
+    expect(onUseRequestHandled).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses a request only once', async () => {
+    const { deductRecipeFromPantry, showRequest } = await showPantry();
+    await showRequest({ ...request });
+    expect(deductRecipeFromPantry).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses a new request for the same recipe again', async () => {
+    const { deductRecipeFromPantry, showRequest } = await showPantry();
+    await showRequest({ ...request, key: '2' });
+    expect(deductRecipeFromPantry).toHaveBeenCalledTimes(2);
+  });
+
+  it('does nothing without a request', async () => {
+    const { deductRecipeFromPantry } = await showPantry({ useRequest: null });
+    expect(deductRecipeFromPantry).not.toHaveBeenCalled();
+  });
+
+  it('waits for the saved pantry to load first', async () => {
+    const load = deferred<RestoredPantry>();
+    const { deductRecipeFromPantry } = await showPantry({ loadSavedPantry: jest.fn(() => load.promise) });
+    expect(deductRecipeFromPantry).not.toHaveBeenCalled();
+    await act(async () => load.resolve(restored([garlic], [])));
+    expect(deductRecipeFromPantry).toHaveBeenCalledWith(7, 2, { items: [garlic], seasoningsOn: [] });
+  });
+
+  it('changes nothing, and says so, when the saved pantry did not load', async () => {
+    const { deductRecipeFromPantry } = await showPantry({ loadSavedPantry: jest.fn().mockRejectedValue(new Error('user.db')) });
+    expect([deductRecipeFromPantry.mock.calls.length, shownText()]).toEqual([
+      0,
+      expect.arrayContaining(['Couldn’t use the ingredients, because your saved pantry didn’t load.']),
+    ]);
+  });
+
+  it('keeps the pantry, and says so, when the ingredients cannot be worked out', async () => {
+    const { savePantry } = await showPantry({ deductRecipeFromPantry: jest.fn().mockRejectedValue(new Error('recipes.db')) });
+    expect([savePantry.mock.lastCall, shownText()]).toEqual([
+      [[garlic, onion], ['paprika']],
+      expect.arrayContaining(['Couldn’t use the ingredients.']),
+    ]);
+  });
+
+  it('says so, without Undo, when there was nothing to take', async () => {
+    const unchanged = jest.fn(async (_id: number, _scale: number, onHand: { items: PantryItem[] }) => ({
+      recipeName: 'Sloppy Joes',
+      pantry: onHand.items,
+    }));
+    await showPantry({ deductRecipeFromPantry: unchanged });
+    expect([shownText(), screen.queryByRole('button', { name: 'Undo using the ingredients for Sloppy Joes' })]).toEqual([
+      expect.arrayContaining(['Nothing in your pantry to use for Sloppy Joes.']),
+      null,
+    ]);
   });
 });

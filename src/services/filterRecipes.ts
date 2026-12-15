@@ -1,16 +1,17 @@
-// BUSINESS LAYER: filter recipes by hands-on time and number of people.
+// BUSINESS LAYER: filter recipes by hands-on time, number of people, serving range and Meal Prep.
 import type { RecipeRepository } from '../domain/RecipeRepository';
 import type { RecipeSummary } from '../domain/recipe';
+import { assertValidRecipeFilter, matchesRecipeFilter, type RecipeFilter } from '../domain/recipeFilter';
 
-export type RecipeFilter = {
-  maxActiveMinutes: number;
-  people: number;
-};
+export type { RecipeFilter } from '../domain/recipeFilter';
 
-/** A recipe fits when its active time is within the limit and its serving range reaches `people`. */
+/** A recipe fits when it meets every selected time, serving, and Meal Prep condition. Fastest first, then by name. */
 export async function filterRecipes(repo: RecipeRepository, filter: RecipeFilter): Promise<RecipeSummary[]> {
+  assertValidRecipeFilter(filter);
+
   const recipes = await repo.listRecipeSummaries();
+  const mealPrepIds = filter.mealPrepOnly ? new Set(await repo.listRecipeIdsByTag('Meal Prep')) : null;
   return recipes
-    .filter((r) => r.activeTimeMinutes <= filter.maxActiveMinutes && r.servingsMax >= filter.people)
+    .filter((recipe) => matchesRecipeFilter(recipe, filter, mealPrepIds))
     .sort((a, b) => a.activeTimeMinutes - b.activeTimeMinutes || a.name.localeCompare(b.name));
 }

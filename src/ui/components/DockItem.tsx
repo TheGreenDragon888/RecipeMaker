@@ -1,9 +1,12 @@
 // PRESENTATION LAYER: one button in the bottom dock (an icon over a short label), as drawn on the board.
 // The dock's tab navigator hands it isFocused and onPress; a disabled item stands for a tab that isn't built yet.
+// The tinted pill behind the current tab is drawn by DockBar, which this item tells when it is selected.
 import React from 'react';
-import { Pressable, StyleSheet, Text } from 'react-native';
+import { StyleSheet, Text } from 'react-native';
 import { colors, dock, fonts, fontSize, radii, spacing } from '../theme';
+import { useReportToDock } from './DockBar';
 import { Icon, type IconName } from './Icon';
+import { PressableScale } from './PressableScale';
 
 type Props = {
   label: string;
@@ -14,27 +17,41 @@ type Props = {
   onPress?: () => void;
   /** What screen readers say instead of the label, e.g. "Bookmarks, coming soon". */
   accessibilityLabel?: string;
+  /** Fills the icon while the tab looks selected, as the board does for Bookmarks. */
+  fillWhenSelected?: boolean;
 };
 
-export function DockItem({ label, icon, isFocused = false, disabled = false, onPress, accessibilityLabel }: Props) {
-  const color = isFocused ? colors.accent : colors.textSecondary;
+export function DockItem({
+  label,
+  icon,
+  isFocused = false,
+  disabled = false,
+  onPress,
+  accessibilityLabel,
+  fillWhenSelected = false,
+}: Props) {
+  // Looks selected while the dock's pill is on it, which during a swipe can be before it opens.
+  const looksSelected = useReportToDock({ isFocused, disabled, onPress });
+  const color = looksSelected ? colors.accent : colors.textSecondary;
   return (
-    <Pressable
+    <PressableScale
+      size="button"
       accessibilityRole="tab"
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ selected: isFocused, disabled }}
       disabled={disabled}
       onPress={onPress}
+      // Android fades the item as one picture, not its pill, icon and label separately (see AGENTS.md §5.2).
+      needsOffscreenAlphaCompositing
       style={({ pressed }) => [
         styles.item,
-        isFocused && styles.focused,
         pressed && styles.pressed,
         disabled && styles.disabled,
       ]}
     >
-      <Icon name={icon} size={dock.iconSize} color={color} />
-      <Text style={[styles.label, { color }, isFocused && styles.focusedLabel]}>{label}</Text>
-    </Pressable>
+      <Icon name={icon} size={dock.iconSize} color={color} filled={fillWhenSelected && looksSelected} />
+      <Text style={[styles.label, { color }, looksSelected && styles.focusedLabel]}>{label}</Text>
+    </PressableScale>
   );
 }
 
@@ -47,7 +64,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: spacing.xxs,
   },
-  focused: { backgroundColor: colors.accentTint },
   pressed: { opacity: 0.85 },
   disabled: { opacity: 0.5 },
   label: { fontSize: fontSize.label, fontFamily: fonts.bold },

@@ -66,24 +66,40 @@ describe('findRecipesFromPantry', () => {
     expect(await findRecipesFromPantry(repo, [])).toEqual([]);
   });
 
-  it('ranks recipes with fewer missing ingredients first', async () => {
+  it('ranks a larger share of ingredients on hand first, even with fewer matches', async () => {
     const repo = new InMemoryRecipeRepository([
-      { id: 1, name: 'Two Missing', ingredients: [{ ingredient: 'egg' }, { ingredient: 'a' }, { ingredient: 'b' }] },
-      { id: 2, name: 'None Missing', ingredients: [{ ingredient: 'egg' }] },
-      { id: 3, name: 'One Missing', ingredients: [{ ingredient: 'egg' }, { ingredient: 'a' }] },
+      { id: 1, name: 'Zebra', ingredients: [{ ingredient: 'egg' }, { ingredient: 'milk' }, { ingredient: 'x' }] },
+      { id: 2, name: 'Alpha', ingredients: [{ ingredient: 'egg' }] },
+      { id: 3, name: 'Beta', ingredients: [{ ingredient: 'egg' }, { ingredient: 'milk' }, { ingredient: 'y' }] },
     ]);
-    expect(names(await findRecipesFromPantry(repo, ['egg']))).toEqual(['None Missing', 'One Missing', 'Two Missing']);
+    expect(names(await findRecipesFromPantry(repo, ['egg', 'milk']))).toEqual(['Alpha', 'Beta', 'Zebra']);
   });
 
-  it('breaks ties on missing count by preferring more owned ingredients', async () => {
+  it('puts the recipe with fewer to buy first when the shares on hand are equal', async () => {
     const repo = new InMemoryRecipeRepository([
-      { id: 1, name: 'Uses One', ingredients: [{ ingredient: 'egg' }, { ingredient: 'x' }] },
-      { id: 2, name: 'Uses Two', ingredients: [{ ingredient: 'egg' }, { ingredient: 'milk' }, { ingredient: 'x' }] },
+      { id: 1, name: 'Big Bake', ingredients: [{ ingredient: 'egg' }, { ingredient: 'milk' }, { ingredient: 'x' }, { ingredient: 'y' }] },
+      { id: 2, name: 'Small Bite', ingredients: [{ ingredient: 'egg' }, { ingredient: 'z' }] },
     ]);
-    expect(names(await findRecipesFromPantry(repo, ['egg', 'milk']))).toEqual(['Uses Two', 'Uses One']);
+    expect(names(await findRecipesFromPantry(repo, ['egg', 'milk']))).toEqual(['Small Bite', 'Big Bake']);
   });
 
-  it('breaks remaining ties by shorter active time, then by name', async () => {
+  it('breaks ties on matching ingredient count and matched fraction alphabetically', async () => {
+    const repo = new InMemoryRecipeRepository([
+      { id: 1, name: 'Zebra', ingredients: [{ ingredient: 'egg' }, { ingredient: 'x' }] },
+      { id: 2, name: 'Alpha', ingredients: [{ ingredient: 'egg' }, { ingredient: 'y' }] },
+    ]);
+    expect(names(await findRecipesFromPantry(repo, ['egg']))).toEqual(['Alpha', 'Zebra']);
+  });
+
+  it('ranks the recipe with the larger matched fraction first when matching counts tie', async () => {
+    const repo = new InMemoryRecipeRepository([
+      { id: 1, name: 'Seven Ingredients', ingredients: [{ ingredient: 'egg' }, { ingredient: 'a' }, { ingredient: 'b' }, { ingredient: 'c' }, { ingredient: 'd' }, { ingredient: 'e' }, { ingredient: 'f' }] },
+      { id: 2, name: 'Three Ingredients', ingredients: [{ ingredient: 'egg' }, { ingredient: 'milk' }, { ingredient: 'flour' }] },
+    ]);
+    expect(names(await findRecipesFromPantry(repo, ['egg', 'milk']))).toEqual(['Three Ingredients', 'Seven Ingredients']);
+  });
+
+  it('breaks matching count ties alphabetically regardless of active time', async () => {
     const repo = new InMemoryRecipeRepository([
       { id: 1, name: 'Slow', activeTimeMinutes: 60, ingredients: [{ ingredient: 'egg' }] },
       { id: 2, name: 'Quick B', activeTimeMinutes: 10, ingredients: [{ ingredient: 'egg' }] },
@@ -92,9 +108,105 @@ describe('findRecipesFromPantry', () => {
     expect(names(await findRecipesFromPantry(repo, ['egg']))).toEqual(['Quick A', 'Quick B', 'Slow']);
   });
 
+  it('ranks by the share of ingredients on hand, then alphabetically', async () => {
+    const repo = new InMemoryRecipeRepository([
+      { id: 1, name: 'Zebra', ingredients: [{ ingredient: 'egg' }, { ingredient: 'milk' }, { ingredient: 'x' }] },
+      { id: 2, name: 'Beta', ingredients: [{ ingredient: 'egg' }, { ingredient: 'y' }] },
+      { id: 3, name: 'Alpha', ingredients: [{ ingredient: 'egg' }, { ingredient: 'z' }] },
+      { id: 4, name: 'Apple', activeTimeMinutes: 99, ingredients: [{ ingredient: 'egg' }, { ingredient: 'milk' }, { ingredient: 'w' }] },
+    ]);
+    expect(names(await findRecipesFromPantry(repo, ['egg', 'milk']))).toEqual(['Apple', 'Zebra', 'Alpha', 'Beta']);
+  });
+
   it('returns at most 20 recipes', async () => {
     const recipes: FakeRecipe[] = Array.from({ length: 25 }, (_, i) => ({ id: i + 1, ingredients: [{ ingredient: 'egg' }] }));
     const repo = new InMemoryRecipeRepository(recipes);
     expect(await findRecipesFromPantry(repo, ['egg'])).toHaveLength(20);
+  });
+
+  it('keeps recipes whose serving ranges overlap the selected range, including either boundary', async () => {
+    const repo = new InMemoryRecipeRepository([
+      { id: 1, name: 'Overlaps at lower end', servingsMin: 1, servingsMax: 3, ingredients: [{ ingredient: 'egg' }] },
+      { id: 2, name: 'Overlaps at upper end', servingsMin: 4, servingsMax: 6, ingredients: [{ ingredient: 'egg' }] },
+      { id: 3, name: 'Below range', servingsMin: 1, servingsMax: 2, ingredients: [{ ingredient: 'egg' }] },
+      { id: 4, name: 'Above range', servingsMin: 5, servingsMax: 6, ingredients: [{ ingredient: 'egg' }] },
+    ]);
+
+    expect(names(await findRecipesFromPantry(repo, ['egg'], { servingRange: { min: 2, max: 4 } }))).toEqual([
+      'Below range',
+      'Overlaps at lower end',
+      'Overlaps at upper end',
+    ]);
+  });
+
+  it('keeps recipes at or below the maximum active cooking time', async () => {
+    const repo = new InMemoryRecipeRepository([
+      { id: 1, name: 'Under limit', activeTimeMinutes: 14, ingredients: [{ ingredient: 'egg' }] },
+      { id: 2, name: 'At limit', activeTimeMinutes: 15, ingredients: [{ ingredient: 'egg' }] },
+      { id: 3, name: 'Over limit', activeTimeMinutes: 16, ingredients: [{ ingredient: 'egg' }] },
+    ]);
+
+    expect(names(await findRecipesFromPantry(repo, ['egg'], { maxActiveMinutes: 15 }))).toEqual([
+      'At limit',
+      'Under limit',
+    ]);
+  });
+
+  it('keeps recipes that serve at least the selected number of people', async () => {
+    const repo = new InMemoryRecipeRepository([
+      { id: 1, name: 'Serves one', servingsMin: 1, servingsMax: 1, ingredients: [{ ingredient: 'egg' }] },
+      { id: 2, name: 'Serves two to four', servingsMin: 2, servingsMax: 4, ingredients: [{ ingredient: 'egg' }] },
+      { id: 3, name: 'Serves six', servingsMin: 6, servingsMax: 6, ingredients: [{ ingredient: 'egg' }] },
+    ]);
+
+    expect(names(await findRecipesFromPantry(repo, ['egg'], { people: 2 }))).toEqual(['Serves six', 'Serves two to four']);
+  });
+
+  it('rejects a number of people that is not a positive whole number', async () => {
+    const repo = new InMemoryRecipeRepository([{ id: 1, ingredients: [{ ingredient: 'egg' }] }]);
+
+    await expect(findRecipesFromPantry(repo, ['egg'], { people: 0 })).rejects.toThrow(
+      'The number of people must be a positive whole number.',
+    );
+  });
+
+  it('can require the Meal Prep tag without changing pantry match counts', async () => {
+    const repo = new InMemoryRecipeRepository(
+      [
+        { id: 1, name: 'Regular', ingredients: [{ ingredient: 'egg' }, { ingredient: 'milk' }] },
+        { id: 2, name: 'Meal Prep', ingredients: [{ ingredient: 'egg' }, { ingredient: 'milk' }, { ingredient: 'flour' }] },
+      ],
+      {},
+      [],
+      { 'meal prep': [2] },
+    );
+
+    expect(await findRecipesFromPantry(repo, ['egg', 'milk'], { mealPrepOnly: true })).toEqual([
+      expect.objectContaining({
+        recipe: expect.objectContaining({ name: 'Meal Prep' }),
+        neededCount: 3,
+        haveCount: 2,
+        missingCount: 1,
+      }),
+    ]);
+  });
+
+  it('applies filters before the 20-recipe result limit', async () => {
+    const recipes: FakeRecipe[] = Array.from({ length: 21 }, (_, index) => ({
+      id: index + 1,
+      name: `Recipe ${index + 1}`,
+      ingredients: [{ ingredient: 'egg' }],
+    }));
+    const repo = new InMemoryRecipeRepository(recipes, {}, [], { 'meal prep': [21] });
+
+    expect(names(await findRecipesFromPantry(repo, ['egg'], { mealPrepOnly: true }))).toEqual(['Recipe 21']);
+  });
+
+  it('rejects invalid serving filter ranges', async () => {
+    const repo = new InMemoryRecipeRepository([{ id: 1, ingredients: [{ ingredient: 'egg' }] }]);
+
+    await expect(
+      findRecipesFromPantry(repo, ['egg'], { servingRange: { min: 4, max: 2 } }),
+    ).rejects.toThrow('The serving range must be positive whole numbers with minimum at most maximum.');
   });
 });

@@ -44,6 +44,11 @@ export function formatSourceName(recipe: Pick<Recipe, 'sourceSite' | 'sourceUrl'
   return formatSourceDomain(recipe) ?? recipe.sourceSite;
 }
 
+/** "Photo: Budget Bytes": the banner's credit. Every photo comes from the recipe's own page, so it names that site. */
+export function formatPhotoCredit(recipe: Pick<Recipe, 'sourceSite' | 'sourceUrl'>): string {
+  return `Photo: ${formatSourceName(recipe)}`;
+}
+
 /** "budgetbytes.com" from the source URL, or null when the URL has no domain. */
 export function formatSourceDomain(recipe: Pick<Recipe, 'sourceUrl'>): string | null {
   return /^https?:\/\/(?:www\.)?([^/]+)/.exec(recipe.sourceUrl)?.[1] ?? null;

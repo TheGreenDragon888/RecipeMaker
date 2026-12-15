@@ -90,7 +90,46 @@ const shapes = {
       <Line x1="10" y1="14" x2="14" y2="14" />
     </>
   ),
+  /** The amount sheet's Remove button (not on the board): a trash can with its lid and handle. */
+  trash: (
+    <>
+      <Line x1="4" y1="7" x2="20" y2="7" />
+      <Path d="M9.5 7V4.5h5V7" />
+      <Path d="M6.5 7l1 13h9l1-13" />
+      <Line x1="10" y1="11" x2="10" y2="16" />
+      <Line x1="14" y1="11" x2="14" y2="16" />
+    </>
+  ),
+  /**
+   * The Filters button's two sliders. The board fills each knob with the button's own color so it hides the rail
+   * behind it; icons here are outlines only, so each rail is drawn in two pieces that stop at its knob.
+   */
+  filters: (
+    <>
+      <Line x1="4" y1="7" x2="6.6" y2="7" />
+      <Line x1="11.4" y1="7" x2="20" y2="7" />
+      <Line x1="4" y1="17" x2="12.6" y2="17" />
+      <Line x1="17.4" y1="17" x2="20" y2="17" />
+      <Circle cx="9" cy="7" r="2.4" />
+      <Circle cx="15" cy="17" r="2.4" />
+    </>
+  ),
+  /** The "No recipes match your filters" tile: a magnifier with a cross in its glass. */
+  searchOff: (
+    <>
+      <Circle cx="10.5" cy="10.5" r="6.5" />
+      <Line x1="15.5" y1="15.5" x2="20.5" y2="20.5" />
+      <Line x1="8" y1="8" x2="13" y2="13" />
+      <Line x1="13" y1="8" x2="8" y2="13" />
+    </>
+  ),
   check: <Polyline points="5,13 10,18 19,7" />,
+  swap: (
+    <>
+      <Path d="M7 7h11l-3-3" />
+      <Path d="M17 17H6l3 3" />
+    </>
+  ),
 };
 
 export type IconName = keyof typeof shapes;
@@ -101,15 +140,17 @@ type Props = {
   color: string;
   /** In the 24×24 grid; the board uses 1.75 for most icons and 2 for arrows and buttons. */
   strokeWidth?: number;
+  /** Fills the shape with `color` as well as outlining it. */
+  filled?: boolean;
 };
 
-export function Icon({ name, size, color, strokeWidth = 1.75 }: Props) {
+export function Icon({ name, size, color, strokeWidth = 1.75, filled = false }: Props) {
   return (
     <Svg
       width={size}
       height={size}
       viewBox="0 0 24 24"
-      fill="none"
+      fill={filled ? color : 'none'}
       stroke={color}
       strokeWidth={strokeWidth}
       strokeLinecap="round"

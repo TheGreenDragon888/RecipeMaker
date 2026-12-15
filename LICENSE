@@ -1,21 +1,36 @@
-The MIT License (MIT)
+RecipeMaker
+Copyright (c) 2026 Isaac Day and Enoch Romero. All rights reserved.
 
-Copyright (c) 2015-present 650 Industries, Inc. (aka Expo)
+This repository and everything in it that the copyright holders created, including
+the source code, the app built from it, its designs and its documentation (together,
+"the Software"), is proprietary. No license is granted to you.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+You may not use, copy, modify, merge, publish, distribute, sublicense, sell, or make
+derivative works from the Software, in whole or in part, in source or compiled form,
+without the prior written permission of the copyright holders.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+Being able to see this repository does not give you any of these rights. If the
+repository is public on GitHub, GitHub's Terms of Service let you view it and fork it
+on GitHub; they grant nothing beyond that.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+Third-party material
+--------------------
+This notice covers only material the copyright holders created. It does not cover,
+and the copyright holders claim no ownership of:
+
+- Recipe text, recipe data and photos that come from third-party websites. They
+  belong to their respective owners, and each recipe in the app links to its source.
+- Open-source packages, fonts and tools the project uses. Each stays under its own
+  license.
+
+Disclaimer
+----------
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE COPYRIGHT HOLDERS BE
+LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE
+OR OTHER DEALINGS IN THE SOFTWARE.
+
+To ask for permission to use the Software, contact the copyright holders through the
+project's GitHub repository.

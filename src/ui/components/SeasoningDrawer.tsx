@@ -1,17 +1,20 @@
 // PRESENTATION LAYER: the seasoning tray's handle and sheet, and how one turns into the other.
 // The screen says whether the tray is open; this component moves the sheet there. Closed, the sheet is the
-// handle's box above "Find recipes"; open, it is the full sheet above the dock. In between, its top edge,
+// handle's box above "Find recipes"; open, it is the full sheet on the screen's bottom edge (the tab bar moves out
+// of its way), with room under the tray for the home indicator or navigation bar. In between, its top edge,
 // bottom edge, side margins and corners all blend between the two, and the handle fades out on top of it,
 // so the sheet grows out of the handle and shrinks back into it. A tap on the handle, Done, the backdrop or
 // the grab bar plays that over TRAY_SLIDE_MS. Dragging the handle up, or the sheet's grab bar and header
 // down, moves the top edge with the finger; when let go it springs to where trayDrag's settlesOpen says,
 // calling onOpen or onClose if that is a change. With Reduce Motion on, it jumps instead. Android's back
-// button closes the open tray.
+// button closes the open tray. As the sheet moves, it says when it comes over the dock's spot and when it leaves the
+// dock room again (onCoversDockChange), so the dock gets out of the way only while it would be covered.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, PanResponder, Pressable, StyleSheet, View } from 'react-native';
 import type { SeasoningGroup } from '../../domain/seasonings';
-import { draggedOffset, settlesOpen, startsTrayDrag, trayTravel, TRAY_SLIDE_MS } from '../motion/trayDrag';
+import { draggedOffset, settlesOpen, startsTrayDrag, trayEdgesAt, trayTravel, TRAY_SLIDE_MS } from '../motion/trayDrag';
 import { useReduceMotion } from '../motion/useReduceMotion';
+import { dockHasRoom } from '../platform/dockLayout';
 import { useCloseOnBack } from '../platform/useCloseOnBack';
 import { colors, radii, shadows, spacing } from '../theme';
 import { SeasoningTray } from './SeasoningTray';
@@ -21,14 +24,18 @@ type Props = {
   groups: SeasoningGroup[];
   /** Names of the seasonings that are on. */
   on: string[];
-  /** Distance from the screen's bottom edge to the open sheet's bottom (the dock's clearance). */
-  bottom: number;
+  /** The safe area's bottom inset: room the open sheet leaves under the tray. */
+  bottomInset: number;
   /** Distance from the screen's bottom edge to the closed handle's bottom. */
   handleBottom: number;
   open: boolean;
   onOpen: () => void;
   onClose: () => void;
   onToggle: (name: string) => void;
+  /** The dock's bottom and top edges (platform/dockLayout's dockSpot), for onCoversDockChange. */
+  dockSpot?: { bottom: number; top: number };
+  /** Called with true when the sheet comes over the dock's spot, and false once it leaves the dock room again. */
+  onCoversDockChange?: (covers: boolean) => void;
 };
 
 /** The board's sheet height... */
@@ -40,10 +47,12 @@ const HANDLE_FADE_PX = 80;
 /** A settling spring with a small bounce at open. */
 const SPRING = { damping: 22, stiffness: 220, mass: 1 };
 
-export function SeasoningDrawer({ groups, on, bottom, handleBottom, open, onOpen, onClose, onToggle }: Props) {
+export function SeasoningDrawer({ groups, on, bottomInset, handleBottom, open, onOpen, onClose, onToggle, dockSpot, onCoversDockChange }: Props) {
   const [screenHeight, setScreenHeight] = useState<number | null>(null);
+  /** The tray's own height; the open sheet adds the room for the home indicator under it. */
   const sheetHeight = screenHeight === null ? BOARD_SHEET_HEIGHT : Math.min(BOARD_SHEET_HEIGHT, screenHeight * MAX_SHEET_SHARE);
-  const travel = Math.max(1, trayTravel({ bottom, height: sheetHeight }, { bottom: handleBottom, height: SEASONING_HANDLE_HEIGHT }));
+  const openHeight = sheetHeight + bottomInset;
+  const travel = Math.max(1, trayTravel({ bottom: 0, height: openHeight }, { bottom: handleBottom, height: SEASONING_HANDLE_HEIGHT }));
 
   /** Whether the tray's content is drawn: while open, while moving, and while dragged out of the handle. */
   const [sheetShown, setSheetShown] = useState(open);
@@ -54,6 +63,28 @@ export function SeasoningDrawer({ groups, on, bottom, handleBottom, open, onOpen
   useCloseOnBack(open, onClose);
   /** How far the top edge sits below open: 0 is open, travel is closed (the sheet is the handle). */
   const offset = useRef(new Animated.Value(open ? 0 : travel)).current;
+
+  // Says when the sheet comes over the dock's spot and leaves it, wherever a tap, drag or spring moves it.
+  const frames = { open: { bottom: 0, height: openHeight }, closed: { bottom: handleBottom, height: SEASONING_HANDLE_HEIGHT } };
+  const dockWatch = useRef({ dockSpot, onCoversDockChange, frames, offset: open ? 0 : travel, hasRoom: true });
+  Object.assign(dockWatch.current, { dockSpot, onCoversDockChange, frames });
+  const checkDockRoom = useRef(() => {
+    const watch = dockWatch.current;
+    if (!watch.dockSpot) return;
+    const edges = trayEdgesAt(watch.offset, watch.frames);
+    const hasRoom = dockHasRoom({ sheetBottom: edges.bottom, sheetTop: edges.top, dock: watch.dockSpot, hadRoom: watch.hasRoom });
+    if (hasRoom === watch.hasRoom) return;
+    watch.hasRoom = hasRoom;
+    watch.onCoversDockChange?.(!hasRoom);
+  }).current;
+  useEffect(() => {
+    const listener = offset.addListener(({ value }) => {
+      dockWatch.current.offset = value;
+      checkDockRoom();
+    });
+    checkDockRoom();
+    return () => offset.removeListener(listener);
+  }, [offset, checkDockRoom]);
 
   // The drag handlers are made once, so they read the latest props and state through this ref.
   const latest = useRef({ open, onOpen, onClose, travel, reduceMotion, sheetShown });
@@ -166,11 +197,11 @@ export function SeasoningDrawer({ groups, on, bottom, handleBottom, open, onOpen
   const shape = useMemo(() => {
     const between = (openValue: number, closedValue: number) =>
       offset.interpolate({ inputRange: [0, travel], outputRange: [openValue, closedValue], extrapolate: 'clamp' });
-    const frameBottom = between(bottom, handleBottom);
+    const frameBottom = between(0, handleBottom);
     // The top edge alone keeps moving past open, so a drag above open still stretches the sheet a little.
     const top = offset.interpolate({
       inputRange: [0, travel],
-      outputRange: [bottom + sheetHeight, handleBottom + SEASONING_HANDLE_HEIGHT],
+      outputRange: [openHeight, handleBottom + SEASONING_HANDLE_HEIGHT],
       extrapolateLeft: 'extend',
       extrapolateRight: 'clamp',
     });
@@ -198,7 +229,7 @@ export function SeasoningDrawer({ groups, on, bottom, handleBottom, open, onOpen
         extrapolate: 'clamp',
       }),
     };
-  }, [offset, travel, bottom, handleBottom, sheetHeight]);
+  }, [offset, travel, handleBottom, openHeight]);
 
   return (
     <View
@@ -208,7 +239,7 @@ export function SeasoningDrawer({ groups, on, bottom, handleBottom, open, onOpen
       onLayout={(event) => setScreenHeight(event.nativeEvent.layout.height)}
     >
       {sheetShown ? (
-        <Animated.View testID="seasoning-backdrop" style={[styles.backdrop, { bottom, opacity: shape.backdropOpacity }]}>
+        <Animated.View testID="seasoning-backdrop" style={[styles.backdrop, { opacity: shape.backdropOpacity }]}>
           <Pressable
             testID="seasoning-backdrop-button"
             accessibilityRole="button"
@@ -233,6 +264,9 @@ export function SeasoningDrawer({ groups, on, bottom, handleBottom, open, onOpen
             <Animated.View
               testID="seasoning-handle-drag-area"
               pointerEvents={!sheetShown || draggingHandle ? 'auto' : 'none'}
+              // Android fades the handle as one picture, not each of its pieces separately (see AGENTS.md §5.2).
+              // The backdrop above is left alone: it is one flat color, with nothing to overlap.
+              needsOffscreenAlphaCompositing
               style={[styles.handle, { opacity: shape.handleOpacity }]}
               {...handleDrag.panHandlers}
             >
@@ -248,8 +282,8 @@ export function SeasoningDrawer({ groups, on, bottom, handleBottom, open, onOpen
 const styles = StyleSheet.create({
   // The whole screen, so the sheet can be placed by its distance from the bottom; touches pass through.
   area: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
-  // Dims everything above the dock (its bottom is set in the JSX).
-  backdrop: { position: 'absolute', top: 0, left: 0, right: 0, backgroundColor: colors.scrim },
+  // Dims the whole screen, where the dock was too.
+  backdrop: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: colors.scrim },
   fill: { flex: 1 },
   // The sheet's box; its edges, size and corners are set in the JSX. The shadow sits outside the clip.
   frame: {
