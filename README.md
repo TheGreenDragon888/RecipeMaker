@@ -6,9 +6,9 @@
 
 ## Software Description
 
-RecipeMaker is a mobile app for Android and iOS, built with React Native and Expo and run through Expo Go. You enter the ingredients you already have, and the app finds recipes you can make with them. Results are ranked by how few extra ingredients you would need to buy, and you can narrow them with filters such as hands-on cooking time and number of people.
+RecipeMaker is a mobile app for Android and iOS, built with React Native and Expo and run through Expo Go. You enter the ingredients you already have, and the app finds recipes you can make with them. Results are ranked most ready first: the recipes where you have the biggest share of the ingredients come first, then the ones with the fewest extra ingredients to buy. You can narrow them with filters such as hands-on cooking time, number of people, and Meal Prep.
 
-The app ships with a bundled, read-only recipe database (2,867 recipes, 593 distinct ingredients, and 1,224 ingredient aliases), so it works fully offline. Aliases let searches match the way people actually type: for example, "Chick Peas" finds recipes that list "chickpeas".
+The app ships with a bundled, read-only recipe database (2,867 recipes, 593 ingredients, and 1,224 ingredient aliases), so it works offline; recipe photos load from the web when there is a connection. Aliases let searches match the way people actually type: for example, "Chick Peas" finds recipes that list "chickpeas".
 
 ## Architecture
 
@@ -22,7 +22,7 @@ RecipeMaker uses a **three-tier architecture**. Dependencies point downward only
 ┌───────────────────▼─────────────────────┐
 │  BUSINESS LOGIC src/domain/, services/  │  Recipe rules, ranking, filtering, scaling
 └───────────────────┬─────────────────────┘
-                    │ through the RecipeRepository interface
+                    │ through repository interfaces
 ┌───────────────────▼─────────────────────┐
 │  DATA ACCESS    src/data/               │  SQLite queries and row mappers
 └─────────────────────────────────────────┘
@@ -30,44 +30,50 @@ RecipeMaker uses a **three-tier architecture**. Dependencies point downward only
 
 | Layer | Folder | What it contains |
 |---|---|---|
-| Presentation | `src/ui/screens/`, `src/ui/components/` | Screens that call services and manage loading and error states, plus reusable components that receive data through props (including the bottom dock) |
-| Presentation | `app/`, `src/ui/navigation/`, `src/ui/platform/` | Expo Router route files: the root layout, the tab layout with the bottom dock, plus one thin file per screen that hands it the services and its route params. `src/ui/navigation/` turns screen data into route params and back; `src/ui/platform/` picks the dock's background for the device |
-| Presentation | `src/ui/format/` | Pure display functions: fractions, plurals, ingredient lines, times, servings |
-| Business | `src/domain/` | Recipe types, the `RecipeRepository` interface, domain errors, the kitchen staples list, search-term normalization, serving scaling |
-| Business | `src/services/` | One use case per file: search by ingredient, match a pantry, filter, recipe detail, similar recipes, ingredient autocomplete, the full recipe list |
-| Data Access | `src/data/` | `SqliteRecipeRepository` (all SQL lives here), row mappers, a data-version check, and the code that opens the database |
-| Composition root | `src/main.ts`, `src/createRecipeServices.ts` | Opens the database at startup and wires the repository into the services the UI uses |
+| Presentation | `src/ui/screens/`, `src/ui/components/` | Screens that call services and manage loading and error states (Pantry, All Recipes, Bookmarks, Results, Recipe detail), plus reusable components that receive data through props (recipe cards, the bottom dock, the bottom sheets) |
+| Presentation | `app/`, `src/ui/navigation/`, `src/ui/platform/`, `src/ui/motion/` | Expo Router route files: the root layout, the tab layout with the bottom dock, plus one thin file per screen that hands it the services and its route params. `src/ui/navigation/` turns screen data into route params and back; `src/ui/platform/` handles the dock and keyboard for each device; `src/ui/motion/` decides how sheets and the dock follow a finger |
+| Presentation | `src/ui/format/` | Pure display functions: fractions, plurals, ingredient lines, times, servings, the handwritten splash lines |
+| Business | `src/domain/` | Recipe types, the repository interfaces, domain errors, the kitchen staples list, search-term normalization, pantry rules (amounts, units, seasonings), pantry checks and readiness, the most-ready-first ranking, filters, scaling |
+| Business | `src/services/` | One use case per file: search, rank search results for the pantry, match a pantry, filter, recipe detail, similar recipes, ingredient autocomplete, the full recipe list, saving and loading the pantry, bookmarks, Use Ingredients |
+| Data Access | `src/data/` | `SqliteRecipeRepository` (all recipe SQL lives here), the pantry and bookmark repositories for `user.db`, row mappers, recipe photo addresses, a data-version check, `user.db` migrations, and the code that opens both databases |
+| Composition root | `src/main.ts`, `src/createRecipeServices.ts` | Opens the databases at startup and wires the repositories into the services the UI uses |
+| Tooling | `tools/recipe-images/` | Scripts run on a PC, never shipped in the app, that gathered and resized the recipe photos |
 
-**Data storage:** recipes live in `assets/data/recipes.db`, an SQLite database bundled with the app and opened on the device with `expo-sqlite`. Only the data layer touches the database. The UI only ever sees the `RecipeServices` object.
+**Data storage:** recipes live in `assets/data/recipes.db`, an SQLite database bundled with the app and opened on the device with `expo-sqlite`. What you save (your pantry, the seasonings you switch on, and your bookmarks) lives in a second database on the phone, `user.db`, which the app never replaces. Only the data layer touches the databases. The UI only ever sees the `RecipeServices` object.
 
-The bundle is data version 4: **2,867 recipes**, 24,477 ingredient lines, 593 pantry ingredients, and 1,618 Meal Prep tags. The November 16, 2026 import adds all 2,273 supplied recipes (IDs 633–2905), including dish variants with shared titles, as requested. Existing records and `user.db` are preserved. The app replaces its recipe database from the bundle on launch, so no device migration is needed.
+The bundle is data version 5: **2,867 recipes**, 24,477 ingredient lines, 593 pantry ingredients, 1,618 Meal Prep tags, and photo file names for 796 recipes. The November 16, 2026 import (version 4) added all 2,273 supplied recipes (IDs 633–2905), including dish variants with shared titles, as requested. Version 5 (December 2026) adds only the `recipe_images` table. Existing records and `user.db` are preserved. The app replaces its recipe database from the bundle on launch, so no device migration is needed.
 
-`assets/data/migrations/004-college-recipes.sql` reproduces the import from a **copy of version 3**. It requires version 3 and runs once in a transaction; callers must stop on an error and explicitly roll back or discard the copy. The bundled database already includes this migration.
+`assets/data/migrations/` holds one SQL script for each data version change. Each one requires the version before it and runs once in a transaction; callers must stop on an error and explicitly roll back or discard the copy. `005-recipe-images.sql` is generated by `tools/recipe-images/buildMigration.ts`. The bundled database already includes every migration.
 
-The import adds 117 ingredient conversion factors in `src/domain/unitConversions.ts`. Existing factors take priority over conflicting import suggestions. New factors use existing conversions, recipe-line equivalences, and documented estimates from the supplied report; package sizes and densities remain approximate. Rotini uses recipe 1185's own cup/ounce equivalence. Crushed butter crackers use the [USDA food-code manual](https://www.ars.usda.gov/ARSUserFiles/80400530/pdf/8586/csfii85_4days_codebook.pdf) (72 g per cup, 3 g per cracker); sleeves retain the existing 32-cracker assumption. These estimates support pantry comparisons, not exact measurements for every brand or preparation.
+The version 4 import added 117 ingredient conversion factors in `src/domain/unitConversions.ts`. Existing factors take priority over conflicting import suggestions. New factors use existing conversions, recipe-line equivalences, and documented estimates from the supplied report; package sizes and densities remain approximate. Rotini uses recipe 1185's own cup/ounce equivalence. Crushed butter crackers use the [USDA food-code manual](https://www.ars.usda.gov/ARSUserFiles/80400530/pdf/8586/csfii85_4days_codebook.pdf) (72 g per cup, 3 g per cracker); sleeves retain the existing 32-cracker assumption. These estimates support pantry comparisons, not exact measurements for every brand or preparation.
 
 Source-data issues to review: recipe 1310 files canned lentils under `lentil`, and recipe 1435 files cleaned pinto beans under the canned pantry entry `pinto bean`. Their supplied mappings are retained in this import. The pantry-unit rule calls for separate ingredients for different products; a later data correction should distinguish these forms. Passing conversion-coverage tests does not validate every source ingredient mapping.
 
+**Recipe photos:** 796 recipes (about 28%) have a photo from the recipe's own website; the rest show a tinted tile. The database holds only each photo's file names, and the photos themselves are served from a separate image host, set by `EXPO_PUBLIC_RECIPE_IMAGE_BASE_URL` (see "Setting up dev environment"). Without it, every recipe shows its tinted tile.
+
 **Testing:** the project is developed test-first with Jest (`jest-expo` preset).
-- `tests/unit/`: business rules tested against an in-memory fake repository
-- `tests/integration/`: the real SQL run against `recipes.db` using Node's built-in `node:sqlite`
+- `tests/unit/`: business rules tested against in-memory fake repositories, plus the logic of the recipe-image scripts
+- `tests/integration/`: the real SQL run against `recipes.db` using Node's built-in `node:sqlite`, and `user.db` on an in-memory database
 - `tests/ui/`: display formatting, navigation helpers, components, and screens rendered with mocked services
 - `tests/app/`: the route files, with `expo-router` mocked
 
 ## Software Features
 * [ ] Search for recipes by a single ingredient, with alias-aware matching and a partial-match fallback
-* [x] "What can I make?": enter your pantry and see recipes ranked by fewest missing ingredients (common staples such as salt, pepper and oil are never counted as missing)
-* [ ] Filter recipes by maximum hands-on time and number of people
+* [x] "What can I make?": enter your pantry and see recipes ranked most ready first, by the share of ingredients you have and then the fewest to buy (common staples such as salt, pepper and oil are never counted as missing)
+* [x] Filter recipes by hands-on cooking time, number of people and Meal Prep
 * [x] Ingredient autocomplete while typing
-* [x] Recipe detail page with the full ingredient list
-* [x] Browse every recipe, A to Z, from the Recipes tab
-* [ ] Scale ingredient amounts to a different number of people
+* [x] Pantry amounts in the units you choose, and a tray of seasonings to switch on
+* [x] Recipe detail page with the full ingredient list, each ingredient checked against your pantry
+* [x] Browse every recipe, A to Z, from the Recipes tab, and search it with the most ready recipes first
+* [x] Scale a recipe from 1/4× to 4× (ingredients, servings and the amounts in the steps)
 * [x] "Similar recipes": the same dish from other sources
 * [ ] Estimated cost to buy the missing ingredients
 * [x] Save your pantry between sessions
 * [x] Bookmark recipes and see which are ready to cook
+* [x] "Use Ingredients": take a recipe's amounts out of your pantry, with Undo
+* [x] Recipe photos
 
-*The app has a floating bottom dock on iOS and Android (a blur on iOS and Android 12+, a see-through bar on older Android) with three tabs: Pantry (enter ingredients, with autocomplete, and switch seasonings on in a pull-up tray), Recipes (every recipe, A to Z) and Bookmarks (saved recipes, with search and filters for how ready each is to cook from your pantry). Recipe cards show that status everywhere: ready to cook, a swap available, or what you still need. The pantry and bookmarks are saved on the phone and come back the next time the app opens. Results (recipes ranked for your pantry, with the same readiness filters) and Recipe detail (ingredients, steps, the source, and similar recipes) open over the tabs, without the dock. Recipe detail marks each ingredient against your pantry (have it, not enough, a swap you have, or missing) and lists them in that order. Single-ingredient search, filters and serving scaling are built and tested in the business layer, but no screen uses them yet. Estimated cost is not built yet.*
+*The app has a floating bottom dock on iOS and Android (a blur on iOS and Android 12+, a see-through bar on older Android) with three tabs: Pantry (enter ingredients with autocomplete, set amounts and units, and switch seasonings on in a pull-up tray), Recipes (every recipe, A to Z, with search and filters; search results show the most ready recipes first) and Bookmarks (saved recipes, with search and filters for how ready each is to cook from your pantry). Recipes and Bookmarks each show a handwritten splash line beside the title, picked each time the app starts. Recipe cards show the recipe's photo and its status everywhere: ready to cook, a swap available, or what you still need. The pantry and bookmarks are saved on the phone and come back the next time the app opens. Results (recipes ranked most ready first for your pantry, with the same filters and readiness chips) and Recipe detail (photo, ingredients, steps, scale buttons, the source, and similar recipes) open over the tabs, without the dock. Recipe detail marks each ingredient against your pantry (have it, not enough, a swap you have, or missing), lists them in that order, and its "Use Ingredients" button takes the recipe's amounts out of your pantry. Single-ingredient search is built and tested in the business layer, but no screen uses it yet. Estimated cost is not built yet.*
 
 ## Team Communication
 
@@ -93,7 +99,9 @@ There's literally two of us, bro.
 
 1. Clone this repo
 2. Switch to the repo in the terminal `cd RecipeMaker`
-3. Run `npm install` (if this doesn't work, make sure you have [node](https://nodejs.org/en/download/current) installed)
+3. Install [Node.js](https://nodejs.org/en/download): version 22.13 or later on the 22 line, 24.3 or later on the 24 line, or 26 and later. Odd-numbered releases (such as 23 and 25) aren't supported by Expo SDK 58, so pick an LTS release
+4. Run `npm install`
+5. Optional, for recipe photos: create a file named `.env.local` in the repo folder containing `EXPO_PUBLIC_RECIPE_IMAGE_BASE_URL=https://thegreendragon888.github.io/recipemaker-photos`. Git ignores `.env.local`, so each computer needs its own. Restart `npm run start` after changing it
 
 ## Testing the app
 
@@ -110,6 +118,8 @@ There's literally two of us, bro.
 1. Run `npm run start`
 2. Scan the QR code that shows up in the terminal
 
+If your phone can't reach your computer on the local network (apartment or guest Wi-Fi often blocks it), run `npx expo start --tunnel` instead.
+
 ### Running the tests
 
 - `npm test` runs the whole test suite
@@ -123,5 +133,15 @@ There's literally two of us, bro.
 3. Create a pull request
 4. If it looks good, do 'Squash & merge' (you will have to click the dropdown menu the first time)
 5. Delete the branch
+
+## License
+
+Copyright (c) 2026 Isaac Day and Enoch Romero. All rights reserved.
+
+RecipeMaker is proprietary software; see [LICENSE](LICENSE). Nobody may use, copy, modify or distribute it without the copyright holders' written permission.
+
+## Recipe content and photos
+
+The recipes and their photos come from third-party websites (Cookbooks.com, Taste of Home, Allrecipes, Budget Bytes and 38 others). They belong to their owners and aren't covered by this project's license. The app links each recipe to its source, and Recipe detail names the site a banner photo came from. The open-source packages and fonts the app uses stay under their own licenses.
 
 Hope you're having a great day! 😊
