@@ -45,12 +45,15 @@ async function setup({
   removeBookmark = jest.fn().mockResolvedValue(undefined),
   restoreBookmark = jest.fn().mockResolvedValue(undefined),
   bottomClearance = 110,
+  random = () => 0,
 }: {
   listBookmarks?: jest.Mock;
   checkRecipesReadiness?: jest.Mock;
   removeBookmark?: jest.Mock;
   restoreBookmark?: jest.Mock;
   bottomClearance?: number;
+  /** Picks the splash line; 0 picks the first, "what'chu lookin' for?". */
+  random?: () => number;
 } = {}) {
   const services = { listBookmarks, checkRecipesReadiness, removeBookmark, restoreBookmark } as unknown as RecipeServices;
   const onOpenRecipe = jest.fn();
@@ -62,6 +65,7 @@ async function setup({
       onBrowseRecipes={onBrowseRecipes}
       bottomClearance={bottomClearance}
       refreshKey={refreshKey}
+      random={random}
     />
   );
   await render(screenFor(0));
@@ -97,14 +101,21 @@ describe('BookmarksScreen', () => {
       expect(shownText()).toContain('Bookmarks');
     });
 
-    it("has the board's handwritten line", async () => {
-      await setup();
-      expect(shownText()).toContain("what'chu lookin' for, fool?");
+    it('shows a handwritten splash line beside the title, picked at random', async () => {
+      await setup({ random: () => 0.5 });
+      expect(shownText()).toContain("as long as there's garlic");
     });
 
-    it("leaves room on the handwritten line's right so Android doesn't slice it", async () => {
+    it("leaves room on the splash line's right so Android doesn't slice it", async () => {
       await setup();
-      expect(styleOf(screen.getByText("what'chu lookin' for, fool?")).paddingRight).toBeGreaterThan(0);
+      expect(styleOf(screen.getByText("what'chu lookin' for?")).paddingRight).toBeGreaterThan(0);
+    });
+
+    it('keeps its splash line when it comes back into view, until the app restarts', async () => {
+      const { comeBack } = await setup({ random: jest.fn().mockReturnValueOnce(0).mockReturnValue(0.9999) });
+      await comeBack();
+      expect(shownText()).toContain("what'chu lookin' for?");
+      expect(shownText()).not.toContain("what'chu lookin' for, fool?");
     });
 
     it('counts the saved recipes and the ones ready to cook', async () => {

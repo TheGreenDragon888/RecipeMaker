@@ -1,5 +1,6 @@
-﻿// PRESENTATION LAYER: browse, search, and filter all recipes, without a pantry. The Filters button beside the search
-// field opens the board's Filters sheet (hands-on time, number of people, Meal Prep); closing it applies the choices.
+﻿// PRESENTATION LAYER: browse, search, and filter all recipes. Search results show most ready first for the saved
+// pantry (rankRecipesForPantry); the full list stays A to Z. The Filters button beside the search field opens the
+// board's Filters sheet (hands-on time, number of people, Meal Prep); closing it applies the choices.
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, type ListRenderItem, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { RecipeServices } from '../../createRecipeServices';
@@ -15,7 +16,9 @@ import { NoticeBar } from '../components/NoticeBar';
 import { RecipeCard } from '../components/RecipeCard';
 import { StateMessage } from '../components/StateMessage';
 import { TapAwayToDismiss } from '../components/TapAwayToDismiss';
+import { TitleRow } from '../components/TitleRow';
 import { filterParts, formatRecipeCount } from '../format/recipeFilters';
+import { pickSplashText } from '../format/splashTexts';
 import { dockSpot } from '../platform/dockLayout';
 import { colors, dock, fonts, fontSize, radii, spacing } from '../theme';
 import { useRecipeBookmarks } from '../useRecipeBookmarks';
@@ -40,12 +43,18 @@ type Props = {
   onSheetShownChange?: (shown: boolean) => void;
   /** Changes when the screen comes back into view, so bookmarks and pantry changes made elsewhere show here. */
   refreshKey?: number;
+  /** Picks the splash line beside the title, once; tests pass a fixed number. */
+  random?: () => number;
 };
 
 type Load = { status: 'loading' } | { status: 'failed' } | { status: 'done'; recipes: RecipeSummary[] };
+/**
+ * `found` is the search's own order, `recipes` the order shown (most ready first for the pantry), and `rankedFor` the
+ * visit (refreshKey) it was ranked for, so the results are ranked again when the screen comes back into view.
+ */
 type SearchLoad =
   | { status: 'idle' | 'loading' | 'failed' }
-  | { status: 'done'; recipes: RecipeSummary[] };
+  | { status: 'done'; found: RecipeSummary[]; recipes: RecipeSummary[]; rankedFor: number };
 type FilterLoad =
   | { status: 'idle' | 'loading' | 'failed' }
   | { status: 'done'; recipes: RecipeSummary[] };
@@ -80,7 +89,10 @@ export function RecipesScreen({
   bottomInset = 0,
   onSheetShownChange,
   refreshKey = 0,
+  random = Math.random,
 }: Props) {
+  // Picked once: the tab stays loaded while the app runs, so the line stays until the app restarts.
+  const [splash] = useState(() => pickSplashText(random()));
   const [load, setLoad] = useState<Load>({ status: 'loading' });
   const [searchText, setSearchText] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
@@ -134,6 +146,10 @@ export function RecipesScreen({
     };
   }, [services]);
 
+  // The visit the search results were ranked for (see SearchLoad), read when the ranking starts.
+  const latestRefreshKey = useRef(refreshKey);
+  latestRefreshKey.current = refreshKey;
+
   useEffect(() => {
     if (load.status !== 'done' || !searchText.trim()) {
       setSearchLoad((current) => (current.status === 'idle' ? current : { status: 'idle' }));
@@ -146,20 +162,45 @@ export function RecipesScreen({
       const request = appliedFilters
         ? services.searchRecipes(searchText, appliedFilters)
         : services.searchRecipes(searchText);
-      request.then(
-        (recipes) => {
-          if (current) setSearchLoad({ status: 'done', recipes });
-        },
-        () => {
-          if (current) setSearchLoad({ status: 'failed' });
-        },
-      );
+      request
+        .then(async (found) => {
+          const rankedFor = latestRefreshKey.current;
+          // Without a pantry to rank by, the search's own order still makes a list.
+          const recipes = await services.rankRecipesForPantry(found).catch(() => found);
+          return { status: 'done' as const, found, recipes, rankedFor };
+        })
+        .then(
+          (done) => {
+            if (current) setSearchLoad(done);
+          },
+          () => {
+            if (current) setSearchLoad({ status: 'failed' });
+          },
+        );
     }, SEARCH_DEBOUNCE_MS);
     return () => {
       current = false;
       clearTimeout(timeout);
     };
   }, [appliedFilters, load.status, searchText, services]);
+
+  // Back in view, the pantry may have changed on its tab: rank the same results again, keeping them on screen meanwhile.
+  useEffect(() => {
+    if (searchLoad.status !== 'done' || searchLoad.rankedFor === refreshKey) return;
+    let current = true;
+    const shown = searchLoad;
+    services.rankRecipesForPantry(shown.found).then(
+      (recipes) => {
+        if (current) setSearchLoad({ ...shown, recipes, rankedFor: refreshKey });
+      },
+      () => {
+        if (current) setSearchLoad({ ...shown, rankedFor: refreshKey });
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [refreshKey, searchLoad, services]);
 
   useEffect(() => {
     if (!appliedFilters || searchText.trim()) {
@@ -248,7 +289,7 @@ export function RecipesScreen({
     <View style={styles.screen} testID="recipes-screen">
       <TapAwayToDismiss fill={false}>
         <View style={styles.header}>
-          <Text style={styles.title}>All Recipes</Text>
+          <TitleRow title="All Recipes" splash={splash} />
           <Text style={styles.subtitle}>Every recipe in RecipeMaker</Text>
         </View>
 
@@ -317,7 +358,6 @@ const NO_FILTERS: RecipeFilter = {};
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   header: { paddingTop: spacing.screenTop, paddingHorizontal: spacing.screen, paddingBottom: spacing.xxs },
-  title: { fontFamily: fonts.heading, fontSize: fontSize.screenTitle, color: colors.text },
   subtitle: { marginTop: spacing.xs, fontFamily: fonts.regular, fontSize: fontSize.body, color: colors.textSecondary },
   pantryProblem: {
     marginTop: spacing.sm,

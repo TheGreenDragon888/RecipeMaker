@@ -4,9 +4,6 @@ import type { BookmarkFilter } from '../../domain/bookmarks';
 import type { RecipeReadiness } from '../../domain/recipeReadiness';
 import { formatIngredientsOnHand } from './matchInfo';
 
-/** The board's handwritten line beside the title. */
-export const BOOKMARKS_TAGLINE = "what'chu lookin' for, fool?";
-
 export const BOOKMARK_FILTER_LABELS: Record<BookmarkFilter, string> = {
   all: 'All',
   ready: 'Ready now',

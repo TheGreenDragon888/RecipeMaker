@@ -78,6 +78,13 @@ describe('recipe photos through the services', () => {
     expect(withId(await services.searchRecipes('Sriracha Noodles'), 1)?.photo).toEqual(NOODLES_PHOTO);
   });
 
+  it('keeps the photo when search results are put in most-ready-first order (Recipes search)', async () => {
+    const pantry = new InMemoryPantryRepository({ items: [{ name: 'lo mein noodle', quantity: 8, unit: 'oz' }], seasoningsOn: [] });
+    const withPantry = createRecipeServices(repo, pantry, new InMemoryBookmarkRepository());
+    const ranked = await withPantry.rankRecipesForPantry(await withPantry.searchRecipes('noodle'));
+    expect(withId(ranked, 1)?.photo).toEqual(NOODLES_PHOTO);
+  });
+
   it('keeps the photo in filtered results (Filters sheet)', async () => {
     expect(withId(await services.filterRecipes({ maxActiveMinutes: 15 }), 1)?.photo).toEqual(NOODLES_PHOTO);
   });

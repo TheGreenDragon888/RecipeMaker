@@ -20,12 +20,9 @@ import { ReadinessFilterChips } from '../components/ReadinessFilterChips';
 import { SearchField } from '../components/SearchField';
 import { StateMessage } from '../components/StateMessage';
 import { TapAwayToDismiss } from '../components/TapAwayToDismiss';
-import {
-  BOOKMARKS_TAGLINE,
-  formatBookmarksSummary,
-  formatRemovedBookmark,
-  formatUndoBookmarkLabel,
-} from '../format/bookmarks';
+import { TitleRow } from '../components/TitleRow';
+import { formatBookmarksSummary, formatRemovedBookmark, formatUndoBookmarkLabel } from '../format/bookmarks';
+import { pickSplashText } from '../format/splashTexts';
 import { colors, dock, fonts, fontSize, radii, spacing } from '../theme';
 import { BOOKMARK_NOTICE_MS } from '../useRecipeBookmarks';
 
@@ -47,6 +44,8 @@ type Props = {
   bottomClearance?: number;
   /** Changes when the screen comes back into view, so changes to bookmarks and the pantry show here. */
   refreshKey?: number;
+  /** Picks the splash line beside the title, once; tests pass a fixed number. */
+  random?: () => number;
 };
 
 type Load = { status: 'loading' } | { status: 'failed' } | { status: 'done'; saved: SavedRecipe[] };
@@ -79,7 +78,10 @@ export function BookmarksScreen({
   onBrowseRecipes,
   bottomClearance = dock.clearance,
   refreshKey = 0,
+  random = Math.random,
 }: Props) {
+  // Picked once: the tab stays loaded while the app runs, so the line stays until the app restarts.
+  const [splash] = useState(() => pickSplashText(random()));
   const [load, setLoad] = useState<Load>({ status: 'loading' });
   const [readiness, setReadiness] = useState<Readiness>({ status: 'checking' });
   const [query, setQuery] = useState('');
@@ -188,12 +190,7 @@ export function BookmarksScreen({
     <View style={styles.screen}>
       <TapAwayToDismiss fill={false}>
         <View style={styles.header}>
-          <View style={styles.titleRow}>
-            <Text style={styles.title}>Bookmarks</Text>
-            <Text style={styles.tagline} numberOfLines={1}>
-              {BOOKMARKS_TAGLINE}
-            </Text>
-          </View>
+          <TitleRow title="Bookmarks" splash={splash} />
           {load.status === 'done' ? (
             <Text style={styles.summary}>{formatBookmarksSummary(saved.length, byRecipe ? counts.ready : null)}</Text>
           ) : null}
@@ -282,10 +279,6 @@ function EmptyState({ noneSaved, onBrowseRecipes }: { noneSaved: boolean; onBrow
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   header: { paddingTop: spacing.screenTop, paddingHorizontal: spacing.screen, paddingBottom: spacing.xxs },
-  titleRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: spacing.sm },
-  title: { fontFamily: fonts.heading, fontSize: fontSize.screenTitle, color: colors.text },
-  // Caveat's slanted letters stick out of their box, and Android clips them there (see AGENTS.md §5.2).
-  tagline: { flexShrink: 1, paddingRight: spacing.xs, fontFamily: fonts.handwritten, fontSize: 20, color: colors.accent },
   summary: { marginTop: spacing.xs, fontFamily: fonts.regular, fontSize: fontSize.body, color: colors.textSecondary },
   pantryProblem: {
     marginTop: spacing.sm,

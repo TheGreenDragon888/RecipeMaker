@@ -24,6 +24,8 @@ const checkRecipesReadiness = jest.fn();
 const services = {
   listAllRecipes: jest.fn().mockResolvedValue(recipes),
   searchRecipes: jest.fn(),
+  // A new list each time, as the real service gives, even when the order is the same.
+  rankRecipesForPantry: jest.fn(async (found: RecipeSummary[]) => [...found]),
   filterRecipes: jest.fn().mockResolvedValue([]),
   listBookmarkIds: jest.fn().mockResolvedValue([]),
   addBookmark: jest.fn().mockResolvedValue(undefined),
@@ -102,6 +104,25 @@ describe('RecipesScreen card redraws', () => {
     await rerender(screenWith(110, 1));
     await settle();
     expect(formatDuration).not.toHaveBeenCalled();
+  });
+
+  it('does not redraw the cards when it comes back into view while searching and the order stays the same', async () => {
+    jest.useFakeTimers();
+    try {
+      jest.mocked(services.searchRecipes).mockResolvedValue(recipes);
+      const { rerender } = await render(screenWith(110));
+      await fireEvent.changeText(screen.getByLabelText('Search recipes'), 'p');
+      await act(async () => {
+        jest.advanceTimersByTime(250);
+      });
+      await settle();
+      jest.mocked(formatDuration).mockClear();
+      await rerender(screenWith(110, 1));
+      await settle();
+      expect(formatDuration).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('redraws only the card whose readiness changed', async () => {

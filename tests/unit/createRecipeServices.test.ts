@@ -39,6 +39,20 @@ describe('createRecipeServices', () => {
     expect(names(await services.searchRecipes('beef', { maxActiveMinutes: 10 }))).toEqual(['Joes A']);
   });
 
+  it('wires most-ready-first ranking to the saved pantry and the recipe repository', async () => {
+    const recipes = new InMemoryRecipeRepository(
+      [
+        { id: 1, name: 'Beef Stew', ingredients: [{ ingredient: 'ground beef' }, { ingredient: 'carrot' }] },
+        { id: 2, name: 'Sloppy Joes', ingredients: [{ ingredient: 'ground beef' }] },
+      ],
+      {},
+      [{ ingredient: 'ground beef', tracking: 'count', defaultUnit: 'lb' }],
+    );
+    const withBeef = new InMemoryPantryRepository({ items: [{ name: 'ground beef', quantity: 1, unit: 'lb' }], seasoningsOn: [] });
+    const local = createRecipeServices(recipes, withBeef, new InMemoryBookmarkRepository());
+    expect(names(await local.rankRecipesForPantry(await recipes.listRecipeSummaries()))).toEqual(['Sloppy Joes', 'Beef Stew']);
+  });
+
   it('wires pantry matching to the repository', async () => {
     expect(await services.findRecipesFromPantry(['beef'])).toHaveLength(2);
   });

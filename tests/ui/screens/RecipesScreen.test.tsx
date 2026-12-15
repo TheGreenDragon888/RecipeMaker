@@ -26,6 +26,7 @@ function makeSummary(id: number, name: string): RecipeSummary {
 async function setup({
   listAllRecipes = jest.fn().mockResolvedValue([]),
   searchRecipes = jest.fn().mockResolvedValue([]),
+  rankRecipesForPantry = jest.fn(async (recipes: RecipeSummary[]) => recipes),
   filterRecipes = jest.fn().mockResolvedValue([]),
   listBookmarkIds = jest.fn().mockResolvedValue([]),
   addBookmark = jest.fn().mockResolvedValue(undefined),
@@ -33,9 +34,11 @@ async function setup({
   checkRecipesReadiness = jest.fn().mockResolvedValue(null),
   bottomClearance,
   onSheetShownChange,
+  random = () => 0,
 }: {
   listAllRecipes?: jest.Mock;
   searchRecipes?: jest.Mock;
+  rankRecipesForPantry?: jest.Mock;
   filterRecipes?: jest.Mock;
   listBookmarkIds?: jest.Mock;
   addBookmark?: jest.Mock;
@@ -43,10 +46,13 @@ async function setup({
   checkRecipesReadiness?: jest.Mock;
   bottomClearance?: number;
   onSheetShownChange?: jest.Mock;
+  /** Picks the splash line; 0 picks the first, "what'chu lookin' for?". */
+  random?: () => number;
 } = {}) {
   const services = {
     listAllRecipes,
     searchRecipes,
+    rankRecipesForPantry,
     filterRecipes,
     listBookmarkIds,
     addBookmark,
@@ -61,12 +67,23 @@ async function setup({
       bottomClearance={bottomClearance}
       onSheetShownChange={onSheetShownChange}
       refreshKey={refreshKey}
+      random={random}
     />
   );
   await render(screenFor(0));
   /** Redraws the screen as its route does when it comes back into view. */
   const comeBack = () => screen.rerender(screenFor(1));
-  return { listAllRecipes, searchRecipes, filterRecipes, listBookmarkIds, addBookmark, removeBookmark, onOpenRecipe, comeBack };
+  return {
+    listAllRecipes,
+    searchRecipes,
+    rankRecipesForPantry,
+    filterRecipes,
+    listBookmarkIds,
+    addBookmark,
+    removeBookmark,
+    onOpenRecipe,
+    comeBack,
+  };
 }
 
 const never = () => new Promise<never>(() => {});
@@ -419,7 +436,15 @@ describe('RecipesScreen readiness', () => {
   it('shows plain cards with an empty pantry', async () => {
     await setup({ listAllRecipes: listAllRecipes() });
     await settle();
-    expect(shownText()).toEqual(['All Recipes', 'Every recipe in RecipeMaker', 'Filters', '1 recipe', 'Chili', '30 min']);
+    expect(shownText()).toEqual([
+      'All Recipes',
+      "what'chu lookin' for?",
+      'Every recipe in RecipeMaker',
+      'Filters',
+      '1 recipe',
+      'Chili',
+      '30 min',
+    ]);
   });
 
   it('says so when the pantry cannot be checked', async () => {
@@ -445,6 +470,87 @@ describe('RecipesScreen readiness', () => {
   });
 });
 
+describe('RecipesScreen search order', () => {
+  const applePie = makeSummary(1, 'Apple Pie');
+  const potatoSoup = makeSummary(2, 'Potato Soup');
+  /** The search finds both, name match first; the pantry ranking can put them the other way round. */
+  const searchRecipes = () => jest.fn().mockResolvedValue([applePie, potatoSoup]);
+  const reversed = async (recipes: RecipeSummary[]) => [...recipes].reverse();
+  const search = async (text = 'p') => {
+    await fireEvent.changeText(screen.getByLabelText('Search recipes'), text);
+    await act(async () => {
+      jest.advanceTimersByTime(250);
+    });
+  };
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it('asks the pantry ranking to order what the search found', async () => {
+    const { rankRecipesForPantry } = await setup({ searchRecipes: searchRecipes() });
+    await search();
+    expect(rankRecipesForPantry).toHaveBeenCalledWith([applePie, potatoSoup]);
+  });
+
+  it('shows the search results most ready first', async () => {
+    await setup({ searchRecipes: searchRecipes(), rankRecipesForPantry: jest.fn(reversed) });
+    await search();
+    expect(recipeCardNames()).toEqual(['Potato Soup', 'Apple Pie']);
+  });
+
+  it('shows the search order when the pantry ranking fails', async () => {
+    await setup({ searchRecipes: searchRecipes(), rankRecipesForPantry: jest.fn().mockRejectedValue(new Error('corrupt')) });
+    await search();
+    expect(recipeCardNames()).toEqual(['Apple Pie', 'Potato Soup']);
+    expect(shownText()).not.toContain("Couldn't search recipes.");
+  });
+
+  it('ranks the results again when it comes back into view, for a pantry changed meanwhile', async () => {
+    const rankRecipesForPantry = jest.fn(async (recipes: RecipeSummary[]) => recipes);
+    const { comeBack } = await setup({ searchRecipes: searchRecipes(), rankRecipesForPantry });
+    await search();
+    rankRecipesForPantry.mockImplementation(reversed);
+    await comeBack();
+    await act(async () => {});
+    expect(recipeCardNames()).toEqual(['Potato Soup', 'Apple Pie']);
+  });
+
+  it('keeps the results on screen while it ranks them again', async () => {
+    const rankRecipesForPantry = jest.fn(async (recipes: RecipeSummary[]) => recipes);
+    const { comeBack } = await setup({ searchRecipes: searchRecipes(), rankRecipesForPantry });
+    await search();
+    rankRecipesForPantry.mockReturnValue(never());
+    await comeBack();
+    expect(isLoading()).toBe(false);
+    expect(recipeCardNames()).toEqual(['Apple Pie', 'Potato Soup']);
+  });
+
+  it('does not search again when it comes back into view', async () => {
+    const find = searchRecipes();
+    const { comeBack } = await setup({ searchRecipes: find });
+    await search();
+    await comeBack();
+    await act(async () => {});
+    expect(find).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the full list in its own order', async () => {
+    const { rankRecipesForPantry } = await setup({ listAllRecipes: jest.fn().mockResolvedValue([applePie, potatoSoup]) });
+    expect(rankRecipesForPantry).not.toHaveBeenCalled();
+    expect(recipeCardNames()).toEqual(['Apple Pie', 'Potato Soup']);
+  });
+
+  it('does not rank when the Filters sheet counts a search', async () => {
+    const { rankRecipesForPantry } = await setup({ searchRecipes: searchRecipes() });
+    await search('soup');
+    await fireEvent.press(screen.getByRole('button', { name: 'Filters' }));
+    await fireEvent.press(screen.getByRole('button', { name: '30 min' }));
+    await act(async () => {
+      jest.advanceTimersByTime(1000);
+    });
+    expect(rankRecipesForPantry).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('RecipesScreen', () => {
   describe('loading', () => {
     it('asks for every recipe', async () => {
@@ -467,6 +573,18 @@ describe('RecipesScreen', () => {
     it('has the title "All Recipes"', async () => {
       await setup();
       expect(shownText()).toContain('All Recipes');
+    });
+
+    it('shows a handwritten splash line beside the title, picked at random', async () => {
+      await setup({ random: () => 0.5 });
+      expect(shownText()).toContain("as long as there's garlic");
+    });
+
+    it('keeps its splash line when it comes back into view, until the app restarts', async () => {
+      const { comeBack } = await setup({ random: jest.fn().mockReturnValueOnce(0).mockReturnValue(0.9999) });
+      await comeBack();
+      expect(shownText()).toContain("what'chu lookin' for?");
+      expect(shownText()).not.toContain("what'chu lookin' for, fool?");
     });
 
     describe('search', () => {

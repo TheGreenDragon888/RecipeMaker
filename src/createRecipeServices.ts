@@ -4,6 +4,7 @@ import type { BookmarkRepository } from './domain/BookmarkRepository';
 import type { PantryItem } from './domain/pantry';
 import type { OnHand } from './domain/pantryCheck';
 import type { PantryRepository } from './domain/PantryRepository';
+import type { RecipeSummary } from './domain/recipe';
 import type { RecipeRepository } from './domain/RecipeRepository';
 import { addBookmark } from './services/addBookmark';
 import { checkRecipeAgainstPantry } from './services/checkRecipeAgainstPantry';
@@ -19,6 +20,7 @@ import { listAllRecipes } from './services/listAllRecipes';
 import { listBookmarkIds } from './services/listBookmarkIds';
 import { listBookmarks } from './services/listBookmarks';
 import { loadSavedPantry } from './services/loadSavedPantry';
+import { rankRecipesForPantry } from './services/rankRecipesForPantry';
 import { removeBookmark } from './services/removeBookmark';
 import { restoreBookmark } from './services/restoreBookmark';
 import { savePantry } from './services/savePantry';
@@ -32,6 +34,7 @@ export function createRecipeServices(repo: RecipeRepository, pantryRepo: PantryR
   return {
     searchRecipesByIngredient: (raw: string) => searchRecipesByIngredient(repo, raw),
     searchRecipes: (raw: string, filter?: RecipeFilter) => searchRecipes(repo, raw, filter),
+    rankRecipesForPantry: (recipes: RecipeSummary[]) => rankRecipesForPantry(repo, pantryRepo, recipes),
     findRecipesFromPantry: (pantryItems: string[], filters?: PantryRecipeFilters) =>
       findRecipesFromPantry(repo, pantryItems, filters),
     filterRecipes: (filter: RecipeFilter) => filterRecipes(repo, filter),
